@@ -45,8 +45,11 @@
 
     ;; put drawn surface to a file
     (cairo:surface-write-to-png surface
-                                (format nil "~Acairo-simulate-drawing~A-~A-~A.png"
-                                        (uiop:temporary-directory)
-                                        (get-internal-run-time)
-                                        (gui-window:gir-window window)
-                                        log))))
+                                (if log
+                                    (format nil "~A~A.png"
+                                            (uiop:temporary-directory)
+                                            log)
+                                    (format nil "~Acairo-simulate-drawing~A-~A.png"
+                                            (uiop:temporary-directory)
+                                            (get-internal-run-time)
+                                            (gui-window:gir-window window))))))
