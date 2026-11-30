@@ -35,7 +35,7 @@
                                              (or (cdr (gui-window:dimensions window)) 100))))
 
     ;; create context
-    (setf  cairo:*context* (cairo:create-context surface))
+    (setf cairo:*context* (cairo:create-context surface))
 
     (when (null *client-fn-draw-objects*)
       (error "You forgot to declare drawing function in *client-fn-draw-objects* "))
@@ -43,13 +43,11 @@
     ;; call actual drawing - on the surface
     (funcall *client-fn-draw-objects* window)
 
-    ;; put drawn surface to a file
-    (cairo:surface-write-to-png surface
-                                (if log
-                                    (format nil "~A~A.png"
-                                            (uiop:temporary-directory)
-                                            log)
-                                    (format nil "~Acairo-simulate-drawing~A-~A.png"
-                                            (uiop:temporary-directory)
-                                            (get-internal-run-time)
-                                            (gui-window:gir-window window))))))
+    ;; only write PNG when a snapshot name/path is requested
+    (when log
+      (cairo:surface-write-to-png surface
+                                  (if (pathnamep log)
+                                      log
+                                      (format nil "~A~A.png"
+                                              (uiop:temporary-directory)
+                                              log))))))
