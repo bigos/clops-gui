@@ -73,6 +73,7 @@
              (funcall *client-fn-open-file* (selected-value (gio:file-uri file))))
          (error (se)
            (declare (ignore se))
+           ;; (format t "we had error ~S~%" se)
            (funcall *client-fn-cancel-open-file* (closed-value))))))))
 
 (defun present-file-open-dialog (&key title initial-folder)
