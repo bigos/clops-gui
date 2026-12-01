@@ -86,7 +86,7 @@
 ;;; ========================= boxes ============================================
 (test boxes-layout-and-hit-testing
   "Verify node-right/node-down layout sizing, absolute coordinates, and mouse-over-p."
-  (let* ((boxes:*model* (boxes:make-model))
+  (let* ((boxes:*model* (boxes::make-model))
          (row (boxes:make-node-right 10 20 0 0 "gray"))
          (c1 (boxes:make-node-down 0 0 40 30 "red"))
          (c2 (boxes:make-node-down 0 0 60 50 "green")))
