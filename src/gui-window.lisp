@@ -3,7 +3,9 @@
 (in-package #:gui-window)
 
 (defun set-rgba (color)
+  "Deprecated: prefer GUI-COLOR:SET-RGBA directly."
   (gui-color:set-rgba color))
+
 
 (defclass/std lisp-window ()
   ((gir-window  :type (or gir::object-instance keyword)
