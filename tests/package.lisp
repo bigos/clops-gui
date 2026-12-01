@@ -2,7 +2,6 @@
   (:use #:cl
         #:fiveam
         #:gui-app)
-  (:shadow #:run-all-tests)
   (:export #:run!
-           #:run-all-tests
+           #:run-the-tests
            #:clops-gui-suite))

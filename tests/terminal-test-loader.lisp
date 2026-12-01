@@ -6,6 +6,6 @@
 
 (in-package #:clops-gui-tests)
 
-(clops-gui-tests:run-all-tests)
+(clops-gui-tests:run-the-tests)
 
 (sb-ext:quit)

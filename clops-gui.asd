@@ -1,6 +1,6 @@
 (defsystem "clops-gui"
-  :version "0.0.1"
-  :author "https://github.com"
+  :version "0.0.2"
+  :author "https://github.com/bigos"
   :license "PUBLIC DOMAIN"
   :depends-on (#:cl-gtk4
                #:cl-gdk4 #:cl-glib #:cl-cairo2
@@ -31,4 +31,4 @@
   :components ((:file "package")
                (:file "clops-gui-tests"))
   :perform (test-op (op c)
-                    (uiop:symbol-call :clops-gui-tests :run-all-tests)))
+                    (uiop:symbol-call :clops-gui-tests :run-the-tests)))
