@@ -67,13 +67,12 @@
    (lambda ()
      (let* ((dialog (gobj:pointer-object source-object 'gtk4:file-dialog))
             (result (gobj:pointer-object res 'gio:async-result)))
-
        (handler-case
            (let ((file (gtk4:file-dialog-open-finish dialog result)))
              (warn "result of file ~S" (gio:file-uri file))
              (funcall *client-fn-open-file* (selected-value (gio:file-uri file))))
          (error (se)
-           ;; (format t "we had error ~S~%" se)
+           (declare (ignore se))
            (funcall *client-fn-cancel-open-file* (closed-value))))))))
 
 (defun present-file-open-dialog (&key title initial-folder)

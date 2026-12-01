@@ -25,7 +25,7 @@
     (gobj:object-unref action)))
 
 (defun prepare-item-radio (lisp-window app menu label action-name string)
-  (declare (ignore app))
+  (declare (ignore lisp-window app))
 
   (format t "preparing radio item ~S~%" (list label action-name string))
 
