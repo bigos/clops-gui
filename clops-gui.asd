@@ -19,6 +19,8 @@
                  (:file "gui-app")
                  (:file "gui-window-gtk")
                  (:file "boxes"))))
+  :perform (test-op (op c)
+                    (uiop:symbol-call :clops-gui-tests :run-all-tests))
   :description "GUI for clops in separate system")
 
 ;;; ----------------- test --------------------------
