@@ -121,6 +121,8 @@
 (defpackage #:gui-color
   (:use #:cl)
   (:export
+   clear-rgba-cache
+   rgba-for-color
    set-rgba
    ))
 

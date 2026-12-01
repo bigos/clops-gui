@@ -1,12 +1,13 @@
 (defsystem "clops-gui"
   :version "0.0.1"
-  :author "https://github.com/bigos"
+  :author "https://github.com"
   :license "PUBLIC DOMAIN"
   :depends-on (#:cl-gtk4
                #:cl-gdk4 #:cl-glib #:cl-cairo2
                #:serapeum
                #:defclass-std
                )
+  :serial T
   :components ((:module "src"
                 :components
                 ((:file "packages")
@@ -19,18 +20,15 @@
                  (:file "gui-app")
                  (:file "gui-window-gtk")
                  (:file "boxes"))))
-  :perform (test-op (op c)
-                    (uiop:symbol-call :clops-gui-tests :run-all-tests))
+  :in-order-to ((test-op (test-op "clops-gui/tests")))
   :description "GUI for clops in separate system")
 
 ;;; ----------------- test --------------------------
 (asdf:defsystem "clops-gui/tests"
   :depends-on (#:clops-gui #:fiveam)
   :pathname "tests/"
+  :serial T
   :components ((:file "package")
                (:file "clops-gui-tests"))
   :perform (test-op (op c)
-                    (uiop:symbol-call :fiveam :run-all-tests)))
-
-;; (ql:quickload :clops-gui/tests)
-;; (asdf:test-system :clops-gui/tests)
+                    (uiop:symbol-call :clops-gui-tests :run-all-tests)))
