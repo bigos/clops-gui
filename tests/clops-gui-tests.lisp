@@ -263,3 +263,99 @@
     (is-true (boxes:mouse-over-p c2))
     (is-false (boxes:mouse-over-p c1))
     (is-false (boxes:mouse-over-p row))))
+
+;;; ========================= boxes string-in-width ============================
+;;; STRING-IN-WIDTH returns (values text width height): the leading part of TEXT
+;;; that fits in BOX-WIDTH minus a 16px margin, plus its measured size. Widths
+;;; depend on the installed font, so these tests measure text with the same
+;;; Cairo calls instead of hardcoding pixel values.
+(defparameter *sample-text* "abcdefghijkl"
+  "Letters only: spaces have no ink width, so prefixes of this text strictly widen.")
+
+(defmacro with-cairo-context (&body body)
+  "Run BODY with a live Cairo context on a small image surface, no window needed."
+  (let ((surface (gensym "SURFACE")))
+    `(let* ((,surface (cairo:create-image-surface :argb32 200 100))
+            (cairo:*context* (cairo:create-context ,surface)))
+       ,@body)))
+
+(defun measured-extents (text)
+  "Ink size of TEXT in the font STRING-IN-WIDTH uses, as (width . height)."
+  (cairo:select-font-face "Ubuntu Mono" :normal :normal)
+  (cairo:set-font-size 20)
+  (multiple-value-bind (xb yb width height)
+      (handler-bind ((warning #'muffle-warning))
+        (cairo:text-extents text))
+    (declare (ignore xb yb))
+    (cons width height)))
+
+(defun measured-width (text)
+  (car (measured-extents text)))
+
+(defun box-width-admitting (text n)
+  "A box width whose usable width (box width minus the 16px margin) lies strictly
+between the widths of the first N and the first N+1 characters of TEXT, so that
+exactly N characters fit."
+  (let ((fits     (measured-width (subseq text 0 n)))
+        (too-wide (measured-width (subseq text 0 (1+ n)))))
+    (+ 16 (/ (+ fits too-wide) 2))))
+
+(test string-in-width-returns-whole-text-when-it-fits
+  "A box wider than the text returns all of it, with the size of the whole text."
+  (with-cairo-context
+    (multiple-value-bind (str width height)
+        (boxes::string-in-width *sample-text* 10000)
+      (is (string= *sample-text* str))
+      (is (equal (measured-extents *sample-text*) (cons width height))))))
+
+(test string-in-width-result-is-a-growing-prefix
+  "Whatever the box width, the result is a non-empty prefix of the text, and a
+wider box never returns less text than a narrower one."
+  (with-cairo-context
+    (let* ((widths  (loop for w from 0 to 400 by 10 collect w))
+           (results (mapcar (lambda (w) (boxes::string-in-width *sample-text* w))
+                            widths))
+           (lengths (mapcar #'length results)))
+      (is (every (lambda (n) (<= 1 n (length *sample-text*))) lengths))
+      (is (every (lambda (s) (string= s (subseq *sample-text* 0 (length s))))
+                 results))
+      (is (apply #'<= lengths)))))
+
+(test string-in-width-narrow-box-still-returns-a-character
+  "When nothing fits, one character is still returned. RENDER-NODE-TEXT-WRAP
+splits text into chunks of (length str), so a zero-length result would make it
+loop forever."
+  (with-cairo-context
+    (dolist (box-width '(0 16))
+      (is (string= "a" (boxes::string-in-width *sample-text* box-width))))))
+
+;;; The next three tests describe the behavior we want. By my reading of the
+;;; code they FAIL today: when the text overflows, the loop stops on the first
+;;; prefix that is too wide and returns that prefix, paired with the size of the
+;;; previous (fitting) prefix. An empty string probably returns NIL.
+(test string-in-width-truncates-to-longest-fitting-prefix
+  "The truncated text fits in the box width minus the margin, and is the longest
+prefix that does."
+  (with-cairo-context
+    (let* ((box-width (box-width-admitting *sample-text* 4))
+           (usable    (- box-width 16)))
+      (is (< (measured-width (subseq *sample-text* 0 4))
+             usable
+             (measured-width (subseq *sample-text* 0 5)))
+          "test setup: the box must admit exactly four characters")
+      (let ((str (boxes::string-in-width *sample-text* box-width)))
+        (is (string= (subseq *sample-text* 0 4) str))
+        (is (<= (measured-width str) usable))))))
+
+(test string-in-width-reports-size-of-returned-string
+  "The width and height returned describe the string that is returned."
+  (with-cairo-context
+    (multiple-value-bind (str width height)
+        (boxes::string-in-width *sample-text*
+                                (box-width-admitting *sample-text* 4))
+      (is (equal (measured-extents str) (cons width height))))))
+
+(test string-in-width-empty-text-returns-empty-string
+  "Empty text gives an empty string, not NIL, so SHOW-TEXT has something to draw."
+  (with-cairo-context
+    (is (equal "" (boxes::string-in-width "" 200)))))
