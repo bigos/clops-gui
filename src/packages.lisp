@@ -27,8 +27,11 @@
    gtk4-app
    make-lisp-app
    mouse-button
+   mouse-button-held-p
    mouse-button-pressed
    mouse-button-released
+   mouse-buttons
+   mouse-buttons-clear
    mouse-coordinates
    mouse-motion-enter
    mouse-motion-leave
