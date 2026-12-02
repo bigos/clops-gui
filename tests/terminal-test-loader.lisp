@@ -2,10 +2,15 @@
 
 (format t "~&running terminal test loader~%~%")
 
-(ql:quickload :clops-gui/tests)
+(if T
+    (progn
+      (ql:quickload :clops-gui/tests))
+    (progn
+      ;; more detailed compilation notes
+      (asdf:load-system :clops-gui       :force T)
+      (asdf:load-system :clops-gui/tests :force T)))
 
-(in-package #:clops-gui-tests)
-
-(clops-gui-tests:run-all-tests)
+;; (clops-gui-tests:run-the-tests)
+(asdf:test-system :clops-gui)
 
 (sb-ext:quit)

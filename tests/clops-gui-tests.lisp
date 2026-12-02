@@ -5,7 +5,7 @@
 
 (in-suite clops-gui-suite)
 
-(defun run-all-tests ()
+(defun run-the-tests ()
   (run! 'clops-gui-suite))
 
 ;;; ========================= gui-color ========================================
