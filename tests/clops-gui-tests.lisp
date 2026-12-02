@@ -359,3 +359,91 @@ prefix that does."
   "Empty text gives an empty string, not NIL, so SHOW-TEXT has something to draw."
   (with-cairo-context
     (is (equal "" (boxes::string-in-width "" 200)))))
+
+;;; ========================= boxes text wrapping ==============================
+;;; SPLIT-TEXT-INTO-LINES is pure string logic, so it is tested directly. The
+;;; RENDER-NODE-TEXT-WRAP tests need a Cairo context and run under a time limit:
+;;; the splitting loop used to never finish on empty text, and a regression
+;;; should fail one test rather than hang the whole suite.
+(test split-text-short-text-is-one-line
+  "Text shorter than the line length stays on one line."
+  (is (equal '("abc") (boxes::split-text-into-lines "abc" 10))))
+
+(test split-text-exact-fit-has-no-trailing-empty-line
+  "Text that fills its lines exactly gets no extra blank line at the end."
+  (is (equal '("abc") (boxes::split-text-into-lines "abc" 3)))
+  (is (equal '("abc" "def") (boxes::split-text-into-lines "abcdef" 3))))
+
+(test split-text-remainder-goes-on-the-last-line
+  "A shorter remainder becomes the last line."
+  (is (equal '("abc" "def" "gh") (boxes::split-text-into-lines "abcdefgh" 3)))
+  (is (equal '("a" "b" "c") (boxes::split-text-into-lines "abc" 1))))
+
+(test split-text-empty-text-is-one-empty-line
+  "Empty text still occupies a line, and does not loop."
+  (is (equal '("") (boxes::split-text-into-lines "" 5))))
+
+(test split-text-rejects-non-positive-line-length
+  "A zero or negative line length is an error rather than an endless loop."
+  (signals type-error (boxes::split-text-into-lines "abc" 0))
+  (signals type-error (boxes::split-text-into-lines "abc" -1))
+  (signals type-error (boxes::split-text-into-lines "" 0)))
+
+(defun lines-well-formed-p (text line-length)
+  "True when the lines reassemble to TEXT, all but the last are full, the last is
+non-empty, and there are exactly as many lines as needed."
+  (let ((lines (boxes::split-text-into-lines text line-length)))
+    (and (string= text (apply #'concatenate 'string lines))
+         (every (lambda (l) (= line-length (length l))) (butlast lines))
+         (<= 1 (length (car (last lines))) line-length)
+         (= (ceiling (length text) line-length) (length lines)))))
+
+(test split-text-lines-are-well-formed
+  "Reassembly, full lines and line count hold for many text and line lengths."
+  (let ((bad (loop for text in '("a" "abc" "abcdef" "abcdefg" "abcdefghijkl")
+                   append (loop for n in '(1 2 3 5 12 20)
+                                unless (lines-well-formed-p text n)
+                                  collect (list text n)))))
+    (is (null bad) "badly split (text line-length) pairs: ~S" bad)))
+
+(defmacro with-time-limit ((seconds) &body body)
+  "Run BODY, but fail the current test instead of hanging if it takes longer than
+SECONDS. SBCL only."
+  `(handler-case (sb-ext:with-timeout ,seconds ,@body)
+     (sb-ext:timeout ()
+       (fail "timed out after ~D seconds, probably an endless loop" ,seconds))))
+
+(defun wrap-test-node (text width)
+  "A node-text with absolute coordinates (0 0), ready for RENDER-NODE-TEXT-WRAP."
+  (let ((node (make-instance 'boxes::node-text
+                             :text text :width width :height 0 :color "gray")))
+    (setf (boxes::coordinates-absolute node)
+          (boxes::make-coordinates-absolute 0 0))
+    node))
+
+(test render-node-text-wrap-fitting-text-is-one-line-high
+  "Text that fits on one line gives a node one line high, with no blank second line."
+  (with-cairo-context
+    (with-time-limit (3)
+      (let ((node (wrap-test-node "abc" 10000)))
+        (boxes::render-node-text-wrap node)
+        (is (= (+ 2 (cdr (measured-extents "abc")))
+               (boxes:height node)))))))
+
+(test render-node-text-wrap-height-matches-the-number-of-lines
+  "Text that needs exactly two lines gives a node two lines high."
+  (with-cairo-context
+    (with-time-limit (3)
+      (let ((node (wrap-test-node "abcdefgh"
+                                  (box-width-admitting "abcdefgh" 4))))
+        (boxes::render-node-text-wrap node)
+        (is (= (* 2 (+ 2 (cdr (measured-extents "abcd"))))
+               (boxes:height node)))))))
+
+(test render-node-text-wrap-empty-text-terminates
+  "Empty text finishes, as one empty line at the default line height of 20."
+  (with-cairo-context
+    (with-time-limit (3)
+      (let ((node (wrap-test-node "" 100)))
+        (boxes::render-node-text-wrap node)
+        (is (= 22 (boxes:height node)))))))

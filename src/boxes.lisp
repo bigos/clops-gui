@@ -174,12 +174,12 @@
 
 (defun string-in-width (str box-width)
   "Return (values TEXT WIDTH HEIGHT): the longest leading part of STR whose width
-  fits in BOX-WIDTH minus a 16px margin, and the measured size of that part.
+fits in BOX-WIDTH minus a 16px margin, and the measured size of that part.
 
-  At least one character is returned when STR is not empty, even if it does not
-  fit, because RENDER-NODE-TEXT-WRAP splits text into chunks of the returned
-  length and could never finish on an empty chunk. For an empty STR the result is
-  (values \"\" 0 nil); callers default a NIL height."
+At least one character is returned when STR is not empty, even if it does not
+fit, because RENDER-NODE-TEXT-WRAP splits text into chunks of the returned
+length and could never finish on an empty chunk. For an empty STR the result is
+(values \"\" 0 nil); callers default a NIL height."
   (cairo:select-font-face "Ubuntu Mono" :normal :normal)
   (cairo:set-font-size 20)
   (flet ((extents (text)
@@ -226,18 +226,27 @@
       (gui-color:set-rgba "black")
       (cairo:show-text str))))
 
+(defun split-text-into-lines (text line-length)
+  "Split TEXT into consecutive chunks of LINE-LENGTH characters. Every chunk but
+the last is exactly LINE-LENGTH long; the last holds the remainder and is never
+empty, so text that fits exactly gets no trailing blank line. Empty TEXT gives
+one empty line, so a node still occupies a line. LINE-LENGTH must be a positive
+integer, which also rules out a zero step that would never finish."
+  (check-type line-length (integer 1))
+  (if (zerop (length text))
+      (list "")
+      (loop for start from 0 below (length text) by line-length
+            collect (subseq text start (min (length text)
+                                            (+ start line-length))))))
+
 (defun render-node-text-wrap (node)
      (multiple-value-bind (str width height)
          (string-in-width (text node) (width node))
        (declare (ignore width))
        (when (null height)
          (setf height 20))
-       (let ((text-fragments (loop
-                               for tx = (text node) then (subseq tx (length str))
-                               for txn = (subseq tx 0 (min  (length tx) (length str)))
-                               collect txn
-                               until (< (length txn) (length str))
-                               )))
+       (let ((text-fragments (split-text-into-lines (text node)
+                                                    (max 1 (length str)))))
 
          (setf (height node) (* (+ height 2) (length text-fragments)))
 
