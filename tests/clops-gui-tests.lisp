@@ -50,89 +50,123 @@
     (is (null (gui-app:window-get gui-app:*lisp-app* :sim-win)))))
 
 ;;; ========================= gui-app mouse buttons ============================
-;;; mouse-button holds a small integer: button 1 sets the state outright,
-;;; other buttons are added to it, and releasing subtracts the button.
+;;; The app tracks the SET of buttons currently held, most recent first.
+;;; MOUSE-BUTTON is the legacy numeric view: the sum of the held buttons.
 (defmacro with-fresh-app (&body body)
   `(let ((gui-app:*lisp-app* (gui-app:make-lisp-app nil)))
      ,@body))
 
+(defun held-buttons ()
+  "Held buttons in ascending order, so tests do not depend on press order."
+  (sort (copy-list (gui-app:mouse-buttons gui-app:*lisp-app*)) #'<))
+
 (defun current-mouse-button ()
   (gui-app:mouse-button gui-app:*lisp-app*))
 
+(defun button-held-p (button)
+  (gui-app:mouse-button-held-p gui-app:*lisp-app* button))
+
 (test mouse-button-initial-state
-  "A fresh app starts with no mouse button held."
+  "A fresh app has no held buttons."
   (with-fresh-app
-    (is (= 0 (current-mouse-button)))))
-
-(test mouse-button-non-primary-press-and-release
-  "Buttons other than 1 are tracked and cleared like the primary button."
-  (with-fresh-app
-    (gui-app:mouse-button-pressed 2)
-    (is (= 2 (current-mouse-button)))
-    (gui-app:mouse-button-released 2)
+    (is (null (gui-app:mouse-buttons gui-app:*lisp-app*)))
     (is (= 0 (current-mouse-button)))
+    (is-false (button-held-p 1))))
 
-    (gui-app:mouse-button-pressed 3)
-    (is (= 3 (current-mouse-button)))
-    (gui-app:mouse-button-released 3)
-    (is (= 0 (current-mouse-button)))))
+(test mouse-button-single-press-and-release
+  "Each button can be pressed and released on its own."
+  (with-fresh-app
+    (dolist (b '(1 2 3))
+      (gui-app:mouse-button-pressed b)
+      (is (equal (list b) (held-buttons)))
+      (is-true (button-held-p b))
+      (is (= b (current-mouse-button)))
+      (gui-app:mouse-button-released b)
+      (is (null (held-buttons)))
+      (is-false (button-held-p b))
+      (is (= 0 (current-mouse-button))))))
 
-(test mouse-button-chord-accumulates-and-releases
-  "Holding two non-primary buttons adds them; releasing one leaves the other."
+(test mouse-button-chord-tracks-each-button
+  "Holding two buttons tracks both; releasing one leaves the other held."
   (with-fresh-app
     (gui-app:mouse-button-pressed 2)
     (gui-app:mouse-button-pressed 3)
+    (is (equal '(2 3) (held-buttons)))
     (is (= 5 (current-mouse-button)))
     (gui-app:mouse-button-released 3)
-    (is (= 2 (current-mouse-button)))
+    (is (equal '(2) (held-buttons)))
+    (is-false (button-held-p 3))
+    (is-true (button-held-p 2))
     (gui-app:mouse-button-released 2)
+    (is (null (held-buttons)))))
+
+(test mouse-button-primary-press-keeps-held-buttons
+  "Pressing button 1 while button 2 is held must not forget button 2."
+  (with-fresh-app
+    (gui-app:mouse-button-pressed 2)
+    (gui-app:mouse-button-pressed 1)
+    (is (equal '(1 2) (held-buttons)))
+    (gui-app:mouse-button-released 1)
+    (is (equal '(2) (held-buttons)))
+    (gui-app:mouse-button-released 2)
+    (is (null (held-buttons)))
     (is (= 0 (current-mouse-button)))))
 
-(test mouse-button-primary-then-secondary-chord
-  "Pressing button 2 while button 1 is held adds to the state."
+(test mouse-button-press-order-does-not-matter
+  "The same buttons held in a different order give the same set."
   (with-fresh-app
     (gui-app:mouse-button-pressed 1)
     (gui-app:mouse-button-pressed 2)
+    (let ((first-order (held-buttons)))
+      (gui-app:mouse-buttons-clear)
+      (gui-app:mouse-button-pressed 2)
+      (gui-app:mouse-button-pressed 1)
+      (is (equal first-order (held-buttons)))
+      (is (= 3 (current-mouse-button))))))
+
+(test mouse-button-repeated-press-is-idempotent
+  "Pressing a held button again does not pile up; one release clears it."
+  (with-fresh-app
+    (dotimes (i 3)
+      (gui-app:mouse-button-pressed 3))
+    (is (equal '(3) (held-buttons)))
     (is (= 3 (current-mouse-button)))
+    (gui-app:mouse-button-released 3)
+    (is (null (held-buttons)))
+    (is (= 0 (current-mouse-button)))))
+
+(test mouse-button-release-of-unheld-button-is-ignored
+  "Releasing a button that is not held never changes the state or goes negative."
+  (with-fresh-app
+    (gui-app:mouse-button-released 1)
+    (is (null (held-buttons)))
+    (is (= 0 (current-mouse-button)))
+
+    (gui-app:mouse-button-pressed 2)
+    (gui-app:mouse-button-released 3)
+    (is (equal '(2) (held-buttons)))
+
     (gui-app:mouse-button-released 2)
-    (is (= 1 (current-mouse-button)))
-    (gui-app:mouse-button-released 1)
+    (gui-app:mouse-button-released 2)
+    (is (null (held-buttons)))
     (is (= 0 (current-mouse-button)))))
 
-(test mouse-button-repeated-press-recovers-from-missed-release
-  "If releases are missed, the state exceeds 7 and snaps back to the latest button."
+(test mouse-buttons-lists-most-recent-first
+  "MOUSE-BUTTONS keeps the most recently pressed button at the front."
   (with-fresh-app
-    (gui-app:mouse-button-pressed 3)      ; 3
-    (gui-app:mouse-button-pressed 3)      ; 6
-    (is (= 6 (current-mouse-button)))
-    (gui-app:mouse-button-pressed 3)      ; 9 > 7, so reset to the pressed button
-    (is (= 3 (current-mouse-button)))))
-
-(test mouse-button-stuck-state-is-replaced-on-next-press
-  "A state already above 7 is replaced by the newly pressed button."
-  (with-fresh-app
-    (setf (gui-app:mouse-button gui-app:*lisp-app*) 9)
-    (gui-app:mouse-button-pressed 2)
-    (is (= 2 (current-mouse-button)))))
-
-;;; The two tests below describe the behavior we want: the state should never
-;;; go negative. With the current implementation they FAIL, because released
-;;; subtracts unconditionally and pressing button 1 discards any other held
-;;; button. Fix MOUSE-BUTTON-RELEASED / MOUSE-BUTTON-PRESSED to make them pass.
-(test mouse-button-release-without-press-stays-at-zero
-  "Releasing a button that was never pressed must not drive the state negative."
-  (with-fresh-app
-    (gui-app:mouse-button-released 1)
-    (is (= 0 (current-mouse-button)))))
-
-(test mouse-button-primary-press-over-held-button-does-not-go-negative
-  "Press 2, press 1, then release both: the state must end at 0, not -2."
-  (with-fresh-app
-    (gui-app:mouse-button-pressed 2)
     (gui-app:mouse-button-pressed 1)
-    (gui-app:mouse-button-released 1)
-    (gui-app:mouse-button-released 2)
-    (is (>= (current-mouse-button) 0))
+    (gui-app:mouse-button-pressed 2)
+    (gui-app:mouse-button-pressed 3)
+    (is (equal '(3 2 1) (gui-app:mouse-buttons gui-app:*lisp-app*)))))
+
+(test mouse-buttons-clear-drops-all-held-buttons
+  "MOUSE-BUTTONS-CLEAR resets the state when releases may have been missed."
+  (with-fresh-app
+    (gui-app:mouse-button-pressed 1)
+    (gui-app:mouse-button-pressed 2)
+    (gui-app:mouse-button-pressed 3)
+    (gui-app:mouse-buttons-clear)
+    (is (null (held-buttons)))
     (is (= 0 (current-mouse-button)))))
 
 ;;; ========================= gui-events =======================================
