@@ -4,9 +4,8 @@
   :license "PUBLIC DOMAIN"
   :depends-on (#:cl-gtk4
                #:cl-gdk4 #:cl-glib #:cl-cairo2
-               #:serapeum
-               #:defclass-std
-               )
+               #:cffi #:alexandria #:uiop
+               #:serapeum #:defclass-std)
   :serial T
   :components ((:module "src"
                 :components

@@ -1,15 +1,6 @@
 (declaim (optimize (speed 0) (safety 3) (debug 3)))
 
-(in-package #:common-lisp)
-
 (in-package #:boxes)
-
-(defmacro once-only ((&rest names) &body body)
-  (let ((gensyms (loop for n in names collect (gensym (string-upcase (symbol-name n))))))
-    `(let (,@(loop for g in gensyms collect `(,g (gensym (string-upcase ,(symbol-name g))))))
-       `(let (,,@(loop for g in gensyms for n in names collect ``(,,g ,,n)))
-          ,(let (,@(loop for n in names for g in gensyms collect `(,n ,g)))
-             ,@body)))))
 
 ;;; --- classes ----------------------------------------------------------------
 (with-base-defclass coordinates () ((x :type integer) (y :type integer))
@@ -426,8 +417,8 @@
                                     (format nil "---unbound---" )))))))
 
 ;;; replace T with concrete classes
-(defmethod print-object ((obj T) stream)
-  (print-object-inner obj stream))
+;; (defmethod print-object ((obj T) stream)
+;;   (print-object-inner obj stream))
 
 (defmethod print-object ((obj box) stream)
   (print-unreadable-object (obj stream :type t :identity t)
