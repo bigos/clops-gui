@@ -13,7 +13,8 @@
    (current-motion)
    (current-focus)    ; it is not reliable for the last created window
    (mouse-coordinates)
-   (mouse-button :std 0)))
+   (mouse-buttons
+    :documentation "List of the mouse buttons currently held, most recently pressed first. Each button appears at most once.")))
 
 (defun make-lisp-app (&optional gtk4-app)
   (make-instance 'lisp-app :gtk4-app gtk4-app))
@@ -65,17 +66,28 @@
   (setf (gui-app:current-motion   gui-app:*lisp-app*) nil))
 
 (defmethod mouse-button-pressed (button)
-  (if (= button 1)
-      (setf (gui-app:mouse-button gui-app:*lisp-app*) button)
-      ;; else
-      (if (> (gui-app:mouse-button gui-app:*lisp-app*) 7)
-          ;; then = we have stuck mouse buttons
-          (setf (gui-app:mouse-button gui-app:*lisp-app*) button)
-          ;; else
-          (progn
-            (incf (gui-app:mouse-button gui-app:*lisp-app*) button)
-            (when (> (gui-app:mouse-button gui-app:*lisp-app*)  7)
-              (setf (gui-app:mouse-button gui-app:*lisp-app*) button))))))
+  "Record BUTTON as held. Pressing a button that is already held changes nothing,
+so a missed release can never pile up. Other held buttons are left alone."
+  (pushnew button (mouse-buttons *lisp-app*))
+  (values))
 
 (defmethod mouse-button-released (button)
-  (decf (gui-app:mouse-button gui-app:*lisp-app*) button))
+  "Record BUTTON as no longer held. Releasing a button that is not held changes
+nothing."
+  (setf (mouse-buttons *lisp-app*)
+        (remove button (mouse-buttons *lisp-app*)))
+  (values))
+
+(defmethod mouse-buttons-clear ()
+  "Forget every held button, for example when releases may have been missed."
+  (setf (mouse-buttons *lisp-app*) nil)
+  (values))
+
+(defmethod mouse-button-held-p ((lisp-app lisp-app) button)
+  (and (member button (mouse-buttons lisp-app)) t))
+
+(defmethod mouse-button ((lisp-app lisp-app))
+  "Legacy numeric view of the held buttons: the sum of their numbers, 0 when none
+are held. The sum cannot tell buttons 1 and 2 held together from button 3 alone,
+so prefer MOUSE-BUTTONS or MOUSE-BUTTON-HELD-P."
+  (reduce #'+ (mouse-buttons lisp-app)))
