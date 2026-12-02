@@ -169,6 +169,46 @@
     (is (null (held-buttons)))
     (is (= 0 (current-mouse-button)))))
 
+;;; ========================= gui-window-gtk focus =============================
+(test focus-leave-clears-held-buttons-and-focus
+  "Losing focus drops held buttons and the focused window, then notifies the client."
+  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
+         (win (make-instance 'gui-window:lisp-window))
+         (received nil)
+         (buttons-seen-by-client :not-called)
+         (gui-events:*client-fn-process-event*
+           (lambda (w event args)
+             (setf received (list w event args)
+                   buttons-seen-by-client
+                   (gui-app:mouse-buttons gui-app:*lisp-app*)))))
+    (gui-window-gtk:window-creation-from-simulation :focus-win win)
+    (is-true (gui-app:current-focus-window gui-app:*lisp-app* win))
+    (gui-app:mouse-button-pressed 1)
+    (gui-app:mouse-button-pressed 2)
+
+    (gui-window-gtk::window-focus-left win)
+
+    (is (null (gui-app:mouse-buttons gui-app:*lisp-app*)))
+    (is (= 0 (gui-app:mouse-button gui-app:*lisp-app*)))
+    (is (null (gui-app:current-focus gui-app:*lisp-app*)))
+    (is-false (gui-app:current-focus-window gui-app:*lisp-app* win))
+    ;; the client is told, and already sees the cleared state
+    (is (equal (list win :focus-leave nil) received))
+    (is (null buttons-seen-by-client))))
+
+(test focus-leave-without-held-buttons-is-harmless
+  "Losing focus with nothing held still notifies the client and leaves no buttons."
+  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
+         (win (make-instance 'gui-window:lisp-window))
+         (received nil)
+         (gui-events:*client-fn-process-event*
+           (lambda (w event args)
+             (setf received (list w event args)))))
+    (gui-window-gtk:window-creation-from-simulation :focus-win win)
+    (gui-window-gtk::window-focus-left win)
+    (is (null (gui-app:mouse-buttons gui-app:*lisp-app*)))
+    (is (equal (list win :focus-leave nil) received))))
+
 ;;; ========================= gui-events =======================================
 (test gui-events-dispatches-to-client-hook
   "Verify gui-events helpers forward structured events to *client-fn-process-event*."

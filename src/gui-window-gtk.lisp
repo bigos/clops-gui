@@ -150,6 +150,14 @@
                       collect modname)))))
 
 ;; ============================ events =========================================
+(defun window-focus-left (lisp-window)
+  "Called when the window loses keyboard focus. Forget the focused window and any
+held mouse buttons, because their release events may never reach us, then tell
+the client. The reset happens first so the client sees a consistent state."
+  (setf (gui-app:current-focus gui-app:*lisp-app*) nil)
+  (gui-app:mouse-buttons-clear)
+  (gui-events:de-focus-leave lisp-window))
+
 (defun window-events (window lisp-window)
   (let ((key-controller   (gtk4:make-event-controller-key))
         (focus-controller (gtk4:make-event-controller-focus)))
@@ -181,8 +189,7 @@
     (gtk4:connect focus-controller "leave"
                   (lambda (e &rest args)
                     (declare (ignore e args))
-                    (setf (gui-app:current-focus gui-app:*lisp-app*) nil)
-                    (apply #'gui-events:de-focus-leave (list lisp-window)))))
+                    (window-focus-left lisp-window))))
 
   (glib:timeout-add *timeout-period*
                     (lambda (&rest args)
