@@ -447,3 +447,188 @@ SECONDS. SBCL only."
       (let ((node (wrap-test-node "" 100)))
         (boxes::render-node-text-wrap node)
         (is (= 22 (boxes:height node)))))))
+
+;;; ========================= boxes node-left and node-up ======================
+;;; node-left lays children out right to left: the first child sits at the right
+;;; edge and each later child goes to its left. node-up is the vertical
+;;; equivalent: the first child sits at the bottom and later children stack
+;;; above it. ADD-CHILD places each child as it is added, using the container's
+;;; declared size; GROW, which ADD-CHILDREN calls last, then resizes the
+;;; container to its content and repositions every child.
+(defun left-fixture ()
+  "A node-left at (10 20) holding a 40x30 and a 60x50 child, with absolute
+coordinates computed. Returns (values row c1 c2)."
+  (let ((row (boxes::make-node-left 10 20 0 0 "gray"))
+        (c1  (boxes:make-node-down 0 0 40 30 "red"))
+        (c2  (boxes:make-node-down 0 0 60 50 "green")))
+    (boxes::add-children row (list c1 c2))
+    (boxes:absolute-coordinates row)
+    (boxes:absolute-coordinates c1)
+    (boxes:absolute-coordinates c2)
+    (values row c1 c2)))
+
+(defun up-fixture ()
+  "A node-up at (10 20) holding a 40x30 and a 60x50 child, with absolute
+coordinates computed. Returns (values column c1 c2)."
+  (let ((column (boxes::make-node-up 10 20 0 0 "gray"))
+        (c1     (boxes:make-node-down 0 0 40 30 "red"))
+        (c2     (boxes:make-node-down 0 0 60 50 "green")))
+    (boxes::add-children column (list c1 c2))
+    (boxes:absolute-coordinates column)
+    (boxes:absolute-coordinates c1)
+    (boxes:absolute-coordinates c2)
+    (values column c1 c2)))
+
+(defun hovered-nodes (x y &rest nodes)
+  "The members of NODES that MOUSE-OVER-P reports for a mouse at (X . Y)."
+  (setf (boxes::mouse-position boxes:*model*) (cons x y))
+  (remove-if-not #'boxes:mouse-over-p nodes))
+
+;;; ------------------------------- node-left ----------------------------------
+(test node-left-layout-sizing-and-positions
+  "Width is the sum of the children, height the tallest; the first child is rightmost."
+  (multiple-value-bind (row c1 c2) (left-fixture)
+    (is (= 100 (boxes:width row)))
+    (is (= 50 (boxes:height row)))
+    (is (= 60 (boxes:x (boxes:coordinates-relative c1))))
+    (is (= 0  (boxes:x (boxes:coordinates-relative c2))))
+    (is (= 0  (boxes:y (boxes:coordinates-relative c1))))
+    (is (= 0  (boxes:y (boxes:coordinates-relative c2))))
+    ;; absolute = the row's own position (10 20) plus the relative position
+    (is (= 70 (boxes:x (boxes::coordinates-absolute c1))))
+    (is (= 10 (boxes:x (boxes::coordinates-absolute c2))))
+    (is (= 20 (boxes:y (boxes::coordinates-absolute c1))))
+    (is (= 20 (boxes:y (boxes::coordinates-absolute c2))))))
+
+(test node-left-three-children-accumulate-from-the-right
+  "With three children each one lands to the left of everything added before it."
+  (let ((row (boxes::make-node-left 0 0 0 0 "gray"))
+        (c1  (boxes:make-node-down 0 0 10 5  "red"))
+        (c2  (boxes:make-node-down 0 0 20 15 "green"))
+        (c3  (boxes:make-node-down 0 0 30 10 "blue")))
+    (boxes::add-children row (list c1 c2 c3))
+    (is (= 60 (boxes:width row)))
+    (is (= 15 (boxes:height row)))
+    (is (equal '(50 30 0)
+               (mapcar (lambda (c) (boxes:x (boxes:coordinates-relative c)))
+                       (list c1 c2 c3))))))
+
+(test node-left-add-child-places-children-from-the-right-edge
+  "Without GROW, children are placed against the container's declared right edge."
+  (let ((row (boxes::make-node-left 0 0 100 40 "gray"))
+        (c1  (boxes:make-node-down 0 0 30 10 "red"))
+        (c2  (boxes:make-node-down 0 0 20 10 "green"))
+        (c3  (boxes:make-node-down 0 0 10 10 "blue")))
+    (boxes::add-child row c1)
+    (boxes::add-child row c2)
+    (boxes::add-child row c3)
+    (is (equal '(70 50 40)
+               (mapcar (lambda (c) (boxes:x (boxes:coordinates-relative c)))
+                       (list c1 c2 c3))))
+    (is (eq row (boxes::parent c1)))
+    (is (equal (list c1 c2 c3) (boxes:children row)))))
+
+(test node-left-grow-shrinks-container-to-its-content
+  "ADD-CHILDREN replaces the declared size and the provisional positions."
+  (let ((row (boxes::make-node-left 0 0 100 40 "gray"))
+        (c1  (boxes:make-node-down 0 0 30 10 "red"))
+        (c2  (boxes:make-node-down 0 0 20 10 "green")))
+    (boxes::add-children row (list c1 c2))
+    (is (= 50 (boxes:width row)))
+    (is (= 10 (boxes:height row)))
+    (is (= 20 (boxes:x (boxes:coordinates-relative c1))))
+    (is (= 0  (boxes:x (boxes:coordinates-relative c2))))))
+
+(test node-left-hit-testing-picks-the-deepest-box
+  "A point over a child hits the child; a point over bare container hits the container."
+  (let ((boxes:*model* (boxes::make-model)))
+    (multiple-value-bind (row c1 c2) (left-fixture)
+      ;; c2 spans x 10-70, y 20-70; c1 spans x 70-110, y 20-50
+      (is (equal (list c2)  (hovered-nodes 60 30 row c1 c2)))
+      (is (equal (list c1)  (hovered-nodes 90 30 row c1 c2)))
+      ;; below the shorter c1 but inside the row
+      (is (equal (list row) (hovered-nodes 90 60 row c1 c2)))
+      ;; outside everything
+      (is (null (hovered-nodes 200 200 row c1 c2))))))
+
+;;; -------------------------------- node-up -----------------------------------
+(test node-up-layout-sizing-and-positions
+  "Height is the sum of the children, width the widest; the first child is at the bottom."
+  (multiple-value-bind (column c1 c2) (up-fixture)
+    (is (= 60 (boxes:width column)))
+    (is (= 80 (boxes:height column)))
+    (is (= 50 (boxes:y (boxes:coordinates-relative c1))))
+    (is (= 0  (boxes:y (boxes:coordinates-relative c2))))
+    (is (= 0  (boxes:x (boxes:coordinates-relative c1))))
+    (is (= 0  (boxes:x (boxes:coordinates-relative c2))))
+    ;; absolute = the column's own position (10 20) plus the relative position
+    (is (= 10 (boxes:x (boxes::coordinates-absolute c1))))
+    (is (= 10 (boxes:x (boxes::coordinates-absolute c2))))
+    (is (= 70 (boxes:y (boxes::coordinates-absolute c1))))
+    (is (= 20 (boxes:y (boxes::coordinates-absolute c2))))))
+
+(test node-up-three-children-stack-from-the-bottom
+  "With three children each one lands above everything added before it."
+  (let ((column (boxes::make-node-up 0 0 0 0 "gray"))
+        (c1     (boxes:make-node-down 0 0 5  10 "red"))
+        (c2     (boxes:make-node-down 0 0 25 20 "green"))
+        (c3     (boxes:make-node-down 0 0 15 30 "blue")))
+    (boxes::add-children column (list c1 c2 c3))
+    (is (= 25 (boxes:width column)))
+    (is (= 60 (boxes:height column)))
+    (is (equal '(50 30 0)
+               (mapcar (lambda (c) (boxes:y (boxes:coordinates-relative c)))
+                       (list c1 c2 c3))))))
+
+(test node-up-add-child-places-children-from-the-bottom-edge
+  "Without GROW, children are placed against the container's declared bottom edge."
+  (let ((column (boxes::make-node-up 0 0 40 100 "gray"))
+        (c1     (boxes:make-node-down 0 0 10 30 "red"))
+        (c2     (boxes:make-node-down 0 0 10 20 "green"))
+        (c3     (boxes:make-node-down 0 0 10 10 "blue")))
+    (boxes::add-child column c1)
+    (boxes::add-child column c2)
+    (boxes::add-child column c3)
+    (is (equal '(70 50 40)
+               (mapcar (lambda (c) (boxes:y (boxes:coordinates-relative c)))
+                       (list c1 c2 c3))))
+    (is (eq column (boxes::parent c1)))
+    (is (equal (list c1 c2 c3) (boxes:children column)))))
+
+(test node-up-grow-shrinks-container-to-its-content
+  "ADD-CHILDREN replaces the declared size and the provisional positions."
+  (let ((column (boxes::make-node-up 0 0 40 100 "gray"))
+        (c1     (boxes:make-node-down 0 0 10 30 "red"))
+        (c2     (boxes:make-node-down 0 0 20 20 "green")))
+    (boxes::add-children column (list c1 c2))
+    (is (= 20 (boxes:width column)))
+    (is (= 50 (boxes:height column)))
+    (is (= 20 (boxes:y (boxes:coordinates-relative c1))))
+    (is (= 0  (boxes:y (boxes:coordinates-relative c2))))))
+
+(test node-up-hit-testing-picks-the-deepest-box
+  "A point over a child hits the child; a point over bare container hits the container."
+  (let ((boxes:*model* (boxes::make-model)))
+    (multiple-value-bind (column c1 c2) (up-fixture)
+      ;; c2 spans x 10-70, y 20-70; c1 spans x 10-50, y 70-100
+      (is (equal (list c2)     (hovered-nodes 30 40 column c1 c2)))
+      (is (equal (list c1)     (hovered-nodes 30 90 column c1 c2)))
+      ;; right of the narrower c1 but inside the column
+      (is (equal (list column) (hovered-nodes 60 90 column c1 c2)))
+      ;; outside everything
+      (is (null (hovered-nodes 200 200 column c1 c2))))))
+
+;;; ------------------------- empty containers (all four) ----------------------
+;;; Expected to FAIL today: GROW uses MAXIMIZE, which returns NIL over no
+;;; children, so an empty container ends up with a NIL width or height (the
+;;; height for node-right and node-left, the width for node-down and node-up).
+(test empty-containers-have-zero-size
+  "A container with no children has width 0 and height 0, never NIL."
+  (dolist (maker '(boxes::make-node-right boxes::make-node-left
+                   boxes::make-node-down  boxes::make-node-up))
+    (let ((box (funcall maker 5 5 10 10 "gray")))
+      (boxes::add-children box '())
+      (is (eql 0 (boxes:width box))
+          "~S: width after adding no children is ~S" maker (boxes:width box))
+      (is (eql 0 (boxes:height box))
+          "~S: height after adding no children is ~S" maker (boxes:height box)))))
