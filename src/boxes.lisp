@@ -174,12 +174,12 @@
 
 (defun string-in-width (str box-width)
   "Return (values TEXT WIDTH HEIGHT): the longest leading part of STR whose width
-fits in BOX-WIDTH minus a 16px margin, and the measured size of that part.
+  fits in BOX-WIDTH minus a 16px margin, and the measured size of that part.
 
-At least one character is returned when STR is not empty, even if it does not
-fit, because RENDER-NODE-TEXT-WRAP splits text into chunks of the returned
-length and could never finish on an empty chunk. For an empty STR the result is
-(values \"\" 0 nil); callers default a NIL height."
+  At least one character is returned when STR is not empty, even if it does not
+  fit, because RENDER-NODE-TEXT-WRAP splits text into chunks of the returned
+  length and could never finish on an empty chunk. For an empty STR the result is
+  (values \"\" 0 nil); callers default a NIL height."
   (cairo:select-font-face "Ubuntu Mono" :normal :normal)
   (cairo:set-font-size 20)
   (flet ((extents (text)
