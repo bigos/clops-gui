@@ -248,7 +248,8 @@ the client. The reset happens first so the client sees a consistent state."
 
     ;; for some reason resize signal does not work without  notify
     (gtk4:connect canvas "notify" (lambda (widget &rest args)
-                                    (format t "~&>>>>>>>>>>>>>>>>>>>>>>>> notifying ~S ~S~%" widget args)))
+                                    ;; (format t "~&>>>>>>>>>>>>>>>>>>>>>>>> notifying ~S ~S~%" widget args)
+                                    ))
 
     (gtk4:connect canvas "resize" (lambda (widget &rest args)
                                     (declare (ignore widget))
