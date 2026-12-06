@@ -243,23 +243,77 @@
     (is (eq win drawn-win))
     (is-true had-context)))
 
+;;; ========================= hardening guards =================================
+(test string-in-width-checks-argument-types
+  "STRING-IN-WIDTH rejects non-string text or non-real box widths."
+  (with-cairo-context
+    (signals type-error (boxes:string-in-width nil 100))
+    (signals type-error (boxes:string-in-width 123 100))
+    (signals type-error (boxes:string-in-width "abc" "100"))
+    (signals type-error (boxes:string-in-width "abc" nil))))
+
+(test window-remove-clears-focus-and-motion-when-active
+  "Removing the focused or motion window clears those slots on LISP-APP."
+  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
+         (win1 (make-instance 'gui-window:lisp-window))
+         (win2 (make-instance 'gui-window:lisp-window)))
+    (gui-window-gtk:window-creation-from-simulation :win-1 win1)
+    (gui-window-gtk:window-creation-from-simulation :win-2 win2)
+
+    (setf (gui-app:current-focus gui-app:*lisp-app*) win1)
+    (gui-app:mouse-motion-enter win1 15 25)
+    (is-true (gui-app:current-focus-window gui-app:*lisp-app* win1))
+    (is-true (gui-app:current-motion-window-p gui-app:*lisp-app* win1))
+
+    (is-true (gui-app:window-remove gui-app:*lisp-app* win1))
+    (is (null (gui-app:current-focus gui-app:*lisp-app*)))
+    (is (null (gui-app:current-motion gui-app:*lisp-app*)))
+    (is (null (gui-app:mouse-coordinates gui-app:*lisp-app*)))
+    (is-true (gui-app:current-focus-window gui-app:*lisp-app* win2))))
+
+(test window-remove-accepts-lisp-window-and-handles-missing-key
+  "WINDOW-REMOVE accepts a LISP-WINDOW instance and warns/returns NIL on unknown keys."
+  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
+         (win (make-instance 'gui-window:lisp-window)))
+    (gui-window-gtk:window-creation-from-simulation :temp-win win)
+    (is-true (gui-app:window-remove gui-app:*lisp-app* win))
+    (is (null (gui-app:window-get gui-app:*lisp-app* :temp-win)))
+
+    (handler-bind ((warning #'muffle-warning))
+      (is (null (gui-app:window-remove gui-app:*lisp-app* :nonexistent-win))))))
+
+(test redraw-canvas-errors-on-unregistered-simulated-window
+  "REDRAW-CANVAS signals an error if no simulated window matches the keyword key."
+  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
+         (win (make-instance 'gui-window:lisp-window :gir-window :missing-sim-win)))
+    (signals error (gui-window:redraw-canvas win))))
+
+(test simulate-draw-func-requires-draw-hook-and-valid-window
+  "SIMULATE-DRAW-FUNC checks window type and *CLIENT-FN-DRAW-OBJECTS*."
+  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
+         (win (make-instance 'gui-window:lisp-window))
+         (gui-drawing:*client-fn-draw-objects* nil))
+    (gui-window-gtk:window-creation-from-simulation :hook-win win)
+    (signals type-error (gui-drawing:simulate-draw-func :not-a-lisp-window))
+    (signals error (gui-drawing:simulate-draw-func win))))
+
 ;;; ========================= boxes ============================================
 (test boxes-layout-and-hit-testing
   "Verify node-right/node-down layout sizing, absolute coordinates, and mouse-over-p."
-  (let* ((boxes:*model* (boxes::make-model))
+  (let* ((boxes:*model* (boxes:make-model))
          (row (boxes:make-node-right 10 20 0 0 "gray"))
          (c1 (boxes:make-node-down 0 0 40 30 "red"))
          (c2 (boxes:make-node-down 0 0 60 50 "green")))
-    (boxes::add-children row (list c1 c2))
+    (boxes:add-children row (list c1 c2))
     (is (= 100 (boxes:width row)))
     (is (= 50 (boxes:height row)))
     (boxes:absolute-coordinates row)
     (boxes:absolute-coordinates c1)
     (boxes:absolute-coordinates c2)
-    (is (= 10 (boxes:x (boxes::coordinates-absolute c1))))
-    (is (= 50 (boxes:x (boxes::coordinates-absolute c2))))
+    (is (= 10 (boxes:x (boxes:coordinates-absolute c1))))
+    (is (= 50 (boxes:x (boxes:coordinates-absolute c2))))
 
-    (setf (boxes::mouse-position boxes:*model*) '(60 . 30))
+    (setf (boxes:mouse-position boxes:*model*) '(60 . 30))
     (is-true (boxes:mouse-over-p c2))
     (is-false (boxes:mouse-over-p c1))
     (is-false (boxes:mouse-over-p row))))
@@ -309,7 +363,7 @@ exactly N characters fit."
   "A box wider than the text returns all of it, with the size of the whole text."
   (with-cairo-context
     (multiple-value-bind (str width height)
-        (boxes::string-in-width *sample-text* 10000)
+        (boxes:string-in-width *sample-text* 10000)
       (is (string= *sample-text* str))
       (is (equal (measured-extents *sample-text*) (cons width height))))))
 
@@ -318,7 +372,7 @@ exactly N characters fit."
 wider box never returns less text than a narrower one."
   (with-cairo-context
     (let* ((widths  (loop for w from 0 to 400 by 10 collect w))
-           (results (mapcar (lambda (w) (boxes::string-in-width *sample-text* w))
+           (results (mapcar (lambda (w) (boxes:string-in-width *sample-text* w))
                             widths))
            (lengths (mapcar #'length results)))
       (is (every (lambda (n) (<= 1 n (length *sample-text*))) lengths))
@@ -332,11 +386,11 @@ splits text into chunks of (length str), so a zero-length result would make it
 loop forever."
   (with-cairo-context
     (dolist (box-width '(0 16))
-      (is (string= "a" (boxes::string-in-width *sample-text* box-width))))))
+      (is (string= "a" (boxes:string-in-width *sample-text* box-width))))))
 
 (test string-in-width-truncates-to-longest-fitting-prefix
   "The truncated text fits in the box width minus the margin, and is the longest
-  prefix that does."
+prefix that does."
   (with-cairo-context
     (let* ((box-width (box-width-admitting *sample-text* 4))
            (usable    (- box-width 16)))
@@ -344,7 +398,7 @@ loop forever."
              usable
              (measured-width (subseq *sample-text* 0 5)))
           "test setup: the box must admit exactly four characters")
-      (let ((str (boxes::string-in-width *sample-text* box-width)))
+      (let ((str (boxes:string-in-width *sample-text* box-width)))
         (is (string= (subseq *sample-text* 0 4) str))
         (is (<= (measured-width str) usable))))))
 
@@ -352,14 +406,14 @@ loop forever."
   "The width and height returned describe the string that is returned."
   (with-cairo-context
     (multiple-value-bind (str width height)
-        (boxes::string-in-width *sample-text*
-                                (box-width-admitting *sample-text* 4))
+        (boxes:string-in-width *sample-text*
+                               (box-width-admitting *sample-text* 4))
       (is (equal (measured-extents str) (cons width height))))))
 
 (test string-in-width-empty-text-returns-empty-string
   "Empty text gives an empty string, not NIL, so SHOW-TEXT has something to draw."
   (with-cairo-context
-    (is (equal "" (boxes::string-in-width "" 200)))))
+    (is (equal "" (boxes:string-in-width "" 200)))))
 
 
 ;;; ========================= boxes text wrapping ==============================
@@ -369,32 +423,32 @@ loop forever."
 ;;; should fail one test rather than hang the whole suite.
 (test split-text-short-text-is-one-line
   "Text shorter than the line length stays on one line."
-  (is (equal '("abc") (boxes::split-text-into-lines "abc" 10))))
+  (is (equal '("abc") (boxes:split-text-into-lines "abc" 10))))
 
 (test split-text-exact-fit-has-no-trailing-empty-line
   "Text that fills its lines exactly gets no extra blank line at the end."
-  (is (equal '("abc") (boxes::split-text-into-lines "abc" 3)))
-  (is (equal '("abc" "def") (boxes::split-text-into-lines "abcdef" 3))))
+  (is (equal '("abc") (boxes:split-text-into-lines "abc" 3)))
+  (is (equal '("abc" "def") (boxes:split-text-into-lines "abcdef" 3))))
 
 (test split-text-remainder-goes-on-the-last-line
   "A shorter remainder becomes the last line."
-  (is (equal '("abc" "def" "gh") (boxes::split-text-into-lines "abcdefgh" 3)))
-  (is (equal '("a" "b" "c") (boxes::split-text-into-lines "abc" 1))))
+  (is (equal '("abc" "def" "gh") (boxes:split-text-into-lines "abcdefgh" 3)))
+  (is (equal '("a" "b" "c") (boxes:split-text-into-lines "abc" 1))))
 
 (test split-text-empty-text-is-one-empty-line
   "Empty text still occupies a line, and does not loop."
-  (is (equal '("") (boxes::split-text-into-lines "" 5))))
+  (is (equal '("") (boxes:split-text-into-lines "" 5))))
 
 (test split-text-rejects-non-positive-line-length
   "A zero or negative line length is an error rather than an endless loop."
-  (signals type-error (boxes::split-text-into-lines "abc" 0))
-  (signals type-error (boxes::split-text-into-lines "abc" -1))
-  (signals type-error (boxes::split-text-into-lines "" 0)))
+  (signals type-error (boxes:split-text-into-lines "abc" 0))
+  (signals type-error (boxes:split-text-into-lines "abc" -1))
+  (signals type-error (boxes:split-text-into-lines "" 0)))
 
 (defun lines-well-formed-p (text line-length)
   "True when the lines reassemble to TEXT, all but the last are full, the last is
 non-empty, and there are exactly as many lines as needed."
-  (let ((lines (boxes::split-text-into-lines text line-length)))
+  (let ((lines (boxes:split-text-into-lines text line-length)))
     (and (string= text (apply #'concatenate 'string lines))
          (every (lambda (l) (= line-length (length l))) (butlast lines))
          (<= 1 (length (car (last lines))) line-length)
@@ -417,10 +471,10 @@ SECONDS. SBCL only."
 
 (defun wrap-test-node (text width)
   "A node-text with absolute coordinates (0 0), ready for RENDER-NODE-TEXT-WRAP."
-  (let ((node (make-instance 'boxes::node-text
+  (let ((node (make-instance 'boxes:node-text
                              :text text :width width :height 0 :color "gray")))
-    (setf (boxes::coordinates-absolute node)
-          (boxes::make-coordinates-absolute 0 0))
+    (setf (boxes:coordinates-absolute node)
+          (boxes:make-coordinates-absolute 0 0))
     node))
 
 (test render-node-text-wrap-fitting-text-is-one-line-high
@@ -460,10 +514,10 @@ SECONDS. SBCL only."
 (defun left-fixture ()
   "A node-left at (10 20) holding a 40x30 and a 60x50 child, with absolute
 coordinates computed. Returns (values row c1 c2)."
-  (let ((row (boxes::make-node-left 10 20 0 0 "gray"))
+  (let ((row (boxes:make-node-left 10 20 0 0 "gray"))
         (c1  (boxes:make-node-down 0 0 40 30 "red"))
         (c2  (boxes:make-node-down 0 0 60 50 "green")))
-    (boxes::add-children row (list c1 c2))
+    (boxes:add-children row (list c1 c2))
     (boxes:absolute-coordinates row)
     (boxes:absolute-coordinates c1)
     (boxes:absolute-coordinates c2)
@@ -472,10 +526,10 @@ coordinates computed. Returns (values row c1 c2)."
 (defun up-fixture ()
   "A node-up at (10 20) holding a 40x30 and a 60x50 child, with absolute
 coordinates computed. Returns (values column c1 c2)."
-  (let ((column (boxes::make-node-up 10 20 0 0 "gray"))
+  (let ((column (boxes:make-node-up 10 20 0 0 "gray"))
         (c1     (boxes:make-node-down 0 0 40 30 "red"))
         (c2     (boxes:make-node-down 0 0 60 50 "green")))
-    (boxes::add-children column (list c1 c2))
+    (boxes:add-children column (list c1 c2))
     (boxes:absolute-coordinates column)
     (boxes:absolute-coordinates c1)
     (boxes:absolute-coordinates c2)
@@ -483,7 +537,7 @@ coordinates computed. Returns (values column c1 c2)."
 
 (defun hovered-nodes (x y &rest nodes)
   "The members of NODES that MOUSE-OVER-P reports for a mouse at (X . Y)."
-  (setf (boxes::mouse-position boxes:*model*) (cons x y))
+  (setf (boxes:mouse-position boxes:*model*) (cons x y))
   (remove-if-not #'boxes:mouse-over-p nodes))
 
 ;;; ------------------------------- node-left ----------------------------------
@@ -497,18 +551,18 @@ coordinates computed. Returns (values column c1 c2)."
     (is (= 0  (boxes:y (boxes:coordinates-relative c1))))
     (is (= 0  (boxes:y (boxes:coordinates-relative c2))))
     ;; absolute = the row's own position (10 20) plus the relative position
-    (is (= 70 (boxes:x (boxes::coordinates-absolute c1))))
-    (is (= 10 (boxes:x (boxes::coordinates-absolute c2))))
-    (is (= 20 (boxes:y (boxes::coordinates-absolute c1))))
-    (is (= 20 (boxes:y (boxes::coordinates-absolute c2))))))
+    (is (= 70 (boxes:x (boxes:coordinates-absolute c1))))
+    (is (= 10 (boxes:x (boxes:coordinates-absolute c2))))
+    (is (= 20 (boxes:y (boxes:coordinates-absolute c1))))
+    (is (= 20 (boxes:y (boxes:coordinates-absolute c2))))))
 
 (test node-left-three-children-accumulate-from-the-right
   "With three children each one lands to the left of everything added before it."
-  (let ((row (boxes::make-node-left 0 0 0 0 "gray"))
+  (let ((row (boxes:make-node-left 0 0 0 0 "gray"))
         (c1  (boxes:make-node-down 0 0 10 5  "red"))
         (c2  (boxes:make-node-down 0 0 20 15 "green"))
         (c3  (boxes:make-node-down 0 0 30 10 "blue")))
-    (boxes::add-children row (list c1 c2 c3))
+    (boxes:add-children row (list c1 c2 c3))
     (is (= 60 (boxes:width row)))
     (is (= 15 (boxes:height row)))
     (is (equal '(50 30 0)
@@ -517,25 +571,25 @@ coordinates computed. Returns (values column c1 c2)."
 
 (test node-left-add-child-places-children-from-the-right-edge
   "Without GROW, children are placed against the container's declared right edge."
-  (let ((row (boxes::make-node-left 0 0 100 40 "gray"))
+  (let ((row (boxes:make-node-left 0 0 100 40 "gray"))
         (c1  (boxes:make-node-down 0 0 30 10 "red"))
         (c2  (boxes:make-node-down 0 0 20 10 "green"))
         (c3  (boxes:make-node-down 0 0 10 10 "blue")))
-    (boxes::add-child row c1)
-    (boxes::add-child row c2)
-    (boxes::add-child row c3)
+    (boxes:add-child row c1)
+    (boxes:add-child row c2)
+    (boxes:add-child row c3)
     (is (equal '(70 50 40)
                (mapcar (lambda (c) (boxes:x (boxes:coordinates-relative c)))
                        (list c1 c2 c3))))
-    (is (eq row (boxes::parent c1)))
+    (is (eq row (boxes:parent c1)))
     (is (equal (list c1 c2 c3) (boxes:children row)))))
 
 (test node-left-grow-shrinks-container-to-its-content
   "ADD-CHILDREN replaces the declared size and the provisional positions."
-  (let ((row (boxes::make-node-left 0 0 100 40 "gray"))
+  (let ((row (boxes:make-node-left 0 0 100 40 "gray"))
         (c1  (boxes:make-node-down 0 0 30 10 "red"))
         (c2  (boxes:make-node-down 0 0 20 10 "green")))
-    (boxes::add-children row (list c1 c2))
+    (boxes:add-children row (list c1 c2))
     (is (= 50 (boxes:width row)))
     (is (= 10 (boxes:height row)))
     (is (= 20 (boxes:x (boxes:coordinates-relative c1))))
@@ -543,7 +597,7 @@ coordinates computed. Returns (values column c1 c2)."
 
 (test node-left-hit-testing-picks-the-deepest-box
   "A point over a child hits the child; a point over bare container hits the container."
-  (let ((boxes:*model* (boxes::make-model)))
+  (let ((boxes:*model* (boxes:make-model)))
     (multiple-value-bind (row c1 c2) (left-fixture)
       ;; c2 spans x 10-70, y 20-70; c1 spans x 70-110, y 20-50
       (is (equal (list c2)  (hovered-nodes 60 30 row c1 c2)))
@@ -564,18 +618,18 @@ coordinates computed. Returns (values column c1 c2)."
     (is (= 0  (boxes:x (boxes:coordinates-relative c1))))
     (is (= 0  (boxes:x (boxes:coordinates-relative c2))))
     ;; absolute = the column's own position (10 20) plus the relative position
-    (is (= 10 (boxes:x (boxes::coordinates-absolute c1))))
-    (is (= 10 (boxes:x (boxes::coordinates-absolute c2))))
-    (is (= 70 (boxes:y (boxes::coordinates-absolute c1))))
-    (is (= 20 (boxes:y (boxes::coordinates-absolute c2))))))
+    (is (= 10 (boxes:x (boxes:coordinates-absolute c1))))
+    (is (= 10 (boxes:x (boxes:coordinates-absolute c2))))
+    (is (= 70 (boxes:y (boxes:coordinates-absolute c1))))
+    (is (= 20 (boxes:y (boxes:coordinates-absolute c2))))))
 
 (test node-up-three-children-stack-from-the-bottom
   "With three children each one lands above everything added before it."
-  (let ((column (boxes::make-node-up 0 0 0 0 "gray"))
+  (let ((column (boxes:make-node-up 0 0 0 0 "gray"))
         (c1     (boxes:make-node-down 0 0 5  10 "red"))
         (c2     (boxes:make-node-down 0 0 25 20 "green"))
         (c3     (boxes:make-node-down 0 0 15 30 "blue")))
-    (boxes::add-children column (list c1 c2 c3))
+    (boxes:add-children column (list c1 c2 c3))
     (is (= 25 (boxes:width column)))
     (is (= 60 (boxes:height column)))
     (is (equal '(50 30 0)
@@ -584,25 +638,25 @@ coordinates computed. Returns (values column c1 c2)."
 
 (test node-up-add-child-places-children-from-the-bottom-edge
   "Without GROW, children are placed against the container's declared bottom edge."
-  (let ((column (boxes::make-node-up 0 0 40 100 "gray"))
+  (let ((column (boxes:make-node-up 0 0 40 100 "gray"))
         (c1     (boxes:make-node-down 0 0 10 30 "red"))
         (c2     (boxes:make-node-down 0 0 10 20 "green"))
         (c3     (boxes:make-node-down 0 0 10 10 "blue")))
-    (boxes::add-child column c1)
-    (boxes::add-child column c2)
-    (boxes::add-child column c3)
+    (boxes:add-child column c1)
+    (boxes:add-child column c2)
+    (boxes:add-child column c3)
     (is (equal '(70 50 40)
                (mapcar (lambda (c) (boxes:y (boxes:coordinates-relative c)))
                        (list c1 c2 c3))))
-    (is (eq column (boxes::parent c1)))
+    (is (eq column (boxes:parent c1)))
     (is (equal (list c1 c2 c3) (boxes:children column)))))
 
 (test node-up-grow-shrinks-container-to-its-content
   "ADD-CHILDREN replaces the declared size and the provisional positions."
-  (let ((column (boxes::make-node-up 0 0 40 100 "gray"))
+  (let ((column (boxes:make-node-up 0 0 40 100 "gray"))
         (c1     (boxes:make-node-down 0 0 10 30 "red"))
         (c2     (boxes:make-node-down 0 0 20 20 "green")))
-    (boxes::add-children column (list c1 c2))
+    (boxes:add-children column (list c1 c2))
     (is (= 20 (boxes:width column)))
     (is (= 50 (boxes:height column)))
     (is (= 20 (boxes:y (boxes:coordinates-relative c1))))
@@ -610,7 +664,7 @@ coordinates computed. Returns (values column c1 c2)."
 
 (test node-up-hit-testing-picks-the-deepest-box
   "A point over a child hits the child; a point over bare container hits the container."
-  (let ((boxes:*model* (boxes::make-model)))
+  (let ((boxes:*model* (boxes:make-model)))
     (multiple-value-bind (column c1 c2) (up-fixture)
       ;; c2 spans x 10-70, y 20-70; c1 spans x 10-50, y 70-100
       (is (equal (list c2)     (hovered-nodes 30 40 column c1 c2)))
@@ -622,12 +676,12 @@ coordinates computed. Returns (values column c1 c2)."
 
 ;;; ------------------------- empty containers (all four) ----------------------
 (test empty-containers-have-zero-size
-      "A container with no children has width 0 and height 0, never NIL."
-      (dolist (maker '(boxes::make-node-right boxes::make-node-left
-                       boxes::make-node-down  boxes::make-node-up))
-        (let ((box (funcall maker 5 5 10 10 "gray")))
-          (boxes::add-children box '())
-          (is (eql 0 (boxes:width box))
-              "~S: width after adding no children is ~S" maker (boxes:width box))
-          (is (eql 0 (boxes:height box))
-              "~S: height after adding no children is ~S" maker (boxes:height box)))))
+  "A container with no children has width 0 and height 0, never NIL."
+  (dolist (maker '(boxes:make-node-right boxes:make-node-left
+                   boxes:make-node-down  boxes:make-node-up))
+    (let ((box (funcall maker 5 5 10 10 "gray")))
+      (boxes:add-children box '())
+      (is (eql 0 (boxes:width box))
+          "~S: width after adding no children is ~S" maker (boxes:width box))
+      (is (eql 0 (boxes:height box))
+          "~S: height after adding no children is ~S" maker (boxes:height box)))))

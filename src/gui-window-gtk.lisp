@@ -256,6 +256,9 @@ the client. The reset happens first so the client sees a consistent state."
                                     (gui-events:de-resize lisp-window (first args) (second args))))))
 
 ;; =============================================================================
+;; If you do want true per-window menu bars rather than a shared application
+;; menubar, check whether gtk4:make-popover-menu-bar is bound in your cl-gtk4
+;; environment and append it to box before canvas.
 (defun new-window-for-app (app window-title window-menu-fn lisp-window)
   (let ((window (gtk4:make-application-window :application app))
         ;; allow for the global window-menu-fn to be nil
