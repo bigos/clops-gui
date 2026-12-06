@@ -274,10 +274,15 @@
 
 (defmacro with-cairo-context (&body body)
   "Run BODY with a live Cairo context on a small image surface, no window needed."
-  (let ((surface (gensym "SURFACE")))
+  (let ((surface (gensym "SURFACE"))
+        (context (gensym "CONTEXT")))
     `(let* ((,surface (cairo:create-image-surface :argb32 200 100))
-            (cairo:*context* (cairo:create-context ,surface)))
-       ,@body)))
+            (,context (cairo:create-context ,surface))
+            (cairo:*context* ,context))
+       (unwind-protect
+            (progn ,@body)
+         (cairo:destroy ,context)
+         (cairo:destroy ,surface)))))
 
 (defun measured-extents (text)
   "Ink size of TEXT in the font STRING-IN-WIDTH uses, as (width . height)."
