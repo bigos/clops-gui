@@ -244,30 +244,43 @@ integer, which also rules out a zero step that would never finish."
             collect (subseq text start (min (length text)
                                             (+ start line-length))))))
 
+(defun wrapped-text-layout (text box-width)
+  "Return (values LINES LINE-HEIGHT TOTAL-HEIGHT) for TEXT wrapped to BOX-WIDTH
+using the current Cairo font configuration. Does not mutate any node."
+  (check-type text string)
+  (check-type box-width real)
+  (multiple-value-bind (sample line-width raw-height)
+      (string-in-width text box-width)
+    (declare (ignore line-width))
+    (let* ((line-height (or raw-height 20))
+           (lines (split-text-into-lines text (max 1 (length sample))))
+           (total-height (* (+ line-height 2) (length lines))))
+      (values lines line-height total-height))))
+
+(defmethod update-wrapped-height ((node node-text))
+  "Compute and store the wrapped height for NODE from its current TEXT and WIDTH."
+  (multiple-value-bind (lines line-height total-height)
+      (wrapped-text-layout (text node) (width node))
+    (declare (ignore lines line-height))
+    (setf (height node) total-height)))
+
 (defun render-node-text-wrap (node)
-     (multiple-value-bind (str width height)
-         (string-in-width (text node) (width node))
-       (declare (ignore width))
-       (when (null height)
-         (setf height 20))
-       (let ((text-fragments (split-text-into-lines (text node)
-                                                    (max 1 (length str)))))
-
-         (setf (height node) (* (+ height 2) (length text-fragments)))
-
-         (gui-color:set-rgba (color node))
-         (cairo:rectangle   (x (coordinates-absolute node))
-                            (y (coordinates-absolute node))
-                            (width node)
-                            (height node))
-         (cairo:fill-path)
-         (loop for tf in text-fragments
-               for line = 1 then (1+ line)
-               do
-                  (cairo:move-to (x (coordinates-absolute node))
-                                 (+ (* line height)  (y (coordinates-absolute node))))
-                  (gui-color:set-rgba "black")
-                  (cairo:show-text tf)))))
+  (multiple-value-bind (text-fragments line-height computed-height)
+      (wrapped-text-layout (text node) (width node))
+    (let ((draw-height (or (height node) computed-height)))
+      (gui-color:set-rgba (color node))
+      (cairo:rectangle   (x (coordinates-absolute node))
+                         (y (coordinates-absolute node))
+                         (width node)
+                         draw-height)
+      (cairo:fill-path)
+      (loop for tf in text-fragments
+            for line = 1 then (1+ line)
+            do
+               (cairo:move-to (x (coordinates-absolute node))
+                              (+ (* line line-height)  (y (coordinates-absolute node))))
+               (gui-color:set-rgba "black")
+               (cairo:show-text tf)))))
 
 (defmethod render ((node node-text))
   ;; text
