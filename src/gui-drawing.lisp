@@ -29,25 +29,24 @@
                                                                                    (gir:build-object-ptr (gir:nget gtk4:*ns* "DrawingArea") area))))))
 
 (defun simulate-draw-func (window &optional log)
-  (let ((surface (cairo:create-image-surface :argb32
-                                             ;; use defaults if dimensions are nil
-                                             (or (car (gui-window:dimensions window)) 150)
-                                             (or (cdr (gui-window:dimensions window)) 100))))
-
-    ;; create context
-    (setf cairo:*context* (cairo:create-context surface))
-
-    (when (null *client-fn-draw-objects*)
-      (error "You forgot to declare drawing function in *client-fn-draw-objects* "))
-
-    ;; call actual drawing - on the surface
-    (funcall *client-fn-draw-objects* window)
-
-    ;; only write PNG when a snapshot name/path is requested
-    (when log
-      (cairo:surface-write-to-png surface
-                                  (if (pathnamep log)
-                                      log
-                                      (format nil "~A~A.png"
-                                              (uiop:temporary-directory)
-                                              log))))))
+  (check-type window gui-window:lisp-window)
+  (when (null gui-drawing:*client-fn-draw-objects*)
+    (error "You forgot to declare drawing function in *client-fn-draw-objects* "))
+  (let* ((dims (gui-window:dimensions window))
+         (width (or (car dims) 150))
+         (height (or (cdr dims) 100))
+         (surface (cairo:create-image-surface :argb32 width height))
+         (context (cairo:create-context surface)))
+    (unwind-protect
+         (let ((cairo:*context* context))
+           (funcall gui-drawing:*client-fn-draw-objects* window)
+           (when log
+             (cairo:surface-write-to-png
+              surface
+              (if (pathnamep log)
+                  log
+                  (format nil "~A~A.png"
+                          (uiop:temporary-directory)
+                          log)))))
+      (cairo:destroy context)
+      (cairo:destroy surface))))
