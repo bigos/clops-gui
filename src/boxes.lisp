@@ -327,15 +327,14 @@ integer, which also rules out a zero step that would never finish."
   (cairo:stroke))
 
 ;;; ============================================================================
-
-(defmethod grow ((box box))
-  ; do nothing
-  )
-
 (defun %max-children-dimension (box dimension)
   (or (loop for c in (children box)
             maximize (funcall dimension c))
       0))
+
+(defmethod grow ((box box))
+                                        ; do nothing
+  )
 
 (defmethod grow ((box node-right))
   (setf (width box)  (%sum-children-dimension box 'width)
