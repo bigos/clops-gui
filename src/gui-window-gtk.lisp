@@ -258,6 +258,8 @@ the client. The reset happens first so the client sees a consistent state."
 ;; =============================================================================
 (defun new-window-for-app (app window-title window-menu-fn lisp-window)
   (let ((window (gtk4:make-application-window :application app))
+        ;; allow for the global window-menu-fn to be nil
+        ;; making possible windows with different menus
         (menu (when window-menu-fn
                 (funcall window-menu-fn app lisp-window))))
     (gtk4:application-add-window app window)
