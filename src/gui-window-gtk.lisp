@@ -47,7 +47,7 @@
     (when title
       (setf (gir:property file-dialog 'title) title))
     (when initial-file
-        (setf (gir:property file-dialog 'initial-file) (gio:file-new-for-path initial-file)))
+      (setf (gir:property file-dialog 'initial-file) (gio:file-new-for-path initial-file)))
     (when initial-folder
       (setf (gir:property file-dialog 'initial-folder) (gio:file-new-for-path initial-folder)))
     (warn "running file dialog save")
@@ -294,7 +294,7 @@ the client. The reset happens first so the client sees a consistent state."
 
     (format t "actions defined for app ~A~%"  (gio:action-group-list-actions app))
 
-    (gtk:window-present window)
+    (gtk4:window-present window)
 
     window))
 
@@ -342,13 +342,13 @@ the client. The reset happens first so the client sees a consistent state."
                     new-window))))
 
 (defun window-main (lisp-window)
-      (let ((app (gtk:make-application :application-id "org.bigos.gtk4-example.better-menu"
-                                       :flags gio:+application-flags-flags-none+)))
-        (setf gui-app:*lisp-app* (gui-app:make-lisp-app app))
-        (window-creation-from-main app *initial-title* *client-fn-menu-bar* lisp-window)
+  (let ((app (gtk4:make-application :application-id "org.bigos.gtk4-example.better-menu"
+                                    :flags gio:+application-flags-flags-none+)))
+    (setf gui-app:*lisp-app* (gui-app:make-lisp-app app))
+    (window-creation-from-main app *initial-title* *client-fn-menu-bar* lisp-window)
 
-        (let ((status (gtk:application-run app nil)))
-          ;; cleanup on quitting
-          (gobj:object-unref app)
-          (setf gui-app:*lisp-app*  nil)
-          status)))
+    (let ((status (gtk4:application-run app nil)))
+      ;; cleanup on quitting
+      (gobj:object-unref app)
+      (setf gui-app:*lisp-app* nil)
+      status)))
