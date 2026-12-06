@@ -174,38 +174,43 @@
 
 (defun string-in-width (str box-width)
   "Return (values TEXT WIDTH HEIGHT): the longest leading part of STR whose width
-fits in BOX-WIDTH minus a 16px margin, and the measured size of that part.
+  fits in BOX-WIDTH minus a 16px margin, and the measured size of that part.
 
-At least one character is returned when STR is not empty, even if it does not
-fit, because RENDER-NODE-TEXT-WRAP splits text into chunks of the returned
-length and could never finish on an empty chunk. For an empty STR the result is
-(values \"\" 0 nil); callers default a NIL height."
+  At least one character is returned when STR is non-empty, even if it does not
+  fit, because RENDER-NODE-TEXT-WRAP splits text into chunks of the returned
+  length and could never finish on an empty chunk. For an empty STR the result is
+  (values \"\" 0 nil); callers default a NIL height."
+  (check-type str string)
+  (check-type box-width real)
   (cairo:select-font-face "Ubuntu Mono" :normal :normal)
   (cairo:set-font-size 20)
-  (flet ((extents (text)
-           (multiple-value-bind (xb yb width height)
-               (handler-bind
-                   ((alexandria:simple-style-warning
-                      (lambda (warning)
-                        (when (alexandria:starts-with-subseq
-                               "bare references to struct types are deprecated."
-                               (simple-condition-format-control warning))
-                          (muffle-warning warning)))))
-                 (cairo:text-extents text))
-             (declare (ignore xb yb))
-             (cons width height))))
-    (let ((limit (- box-width 16))
-          (best-length 0)
-          (best-extents nil))
-      (loop for i from 1 to (length str)
-            for wh = (extents (subseq str 0 i))
-            do (when (and (plusp best-length) (> (car wh) limit))
-                 (return))
-               (setf best-length i
-                     best-extents wh))
-      (values (subseq str 0 best-length)
-              (if best-extents (car best-extents) 0)
-              (and best-extents (cdr best-extents))))))
+  (if (zerop (length str))
+      (values "" 0 nil)
+      (flet ((extents (text)
+               (multiple-value-bind (xb yb width height)
+                   (handler-bind
+                       ((alexandria:simple-style-warning
+                          (lambda (warning)
+                            (when (alexandria:starts-with-subseq
+                                   "bare references to struct types are deprecated."
+                                   (simple-condition-format-control warning))
+                              (muffle-warning warning)))))
+                     (cairo:text-extents text))
+                 (declare (ignore xb yb))
+                 (cons width height))))
+        (let ((limit (- box-width 16))
+              (best-length 0)
+              (best-extents nil))
+          (loop for i from 1 to (length str)
+                for prefix = (subseq str 0 i)
+                for wh = (extents prefix)
+                do (when (and (plusp best-length) (> (car wh) limit))
+                     (loop-finish))
+                   (setf best-length i
+                         best-extents wh))
+          (values (subseq str 0 best-length)
+                  (if best-extents (car best-extents) 0)
+                  (and best-extents (cdr best-extents)))))))
 
 (defun render-node-text-truncate (node)
   (gui-color:set-rgba (color node))
