@@ -45,17 +45,17 @@
     (when disabled (setf (gio:simple-action-enabled-p action) nil))
     (gio:action-map-add-action app action)
 
-    (gtk:connect action "activate"
-                 (lambda (event parameter)
-                   (declare (ignore event parameter))
-                   (gio:action-change-state action (glib:make-boolean-variant
-                                                    :value (if (zerop (glib:variant-hash (gio:action-state action)))
-                                                               T
-                                                               nil)))
-                   (apply 'gui-events:de-menu-bool
-                          (list lisp-window
-                                action-name
-                                (glib:variant-hash (gio:action-state action))))))
+    (gtk4:connect action "activate"
+                  (lambda (event parameter)
+                    (declare (ignore event parameter))
+                    (gio:action-change-state action (glib:make-boolean-variant
+                                                     :value (if (zerop (glib:variant-hash (gio:action-state action)))
+                                                                T
+                                                                nil)))
+                    (apply 'gui-events:de-menu-bool
+                           (list lisp-window
+                                 action-name
+                                 (glib:variant-hash (gio:action-state action))))))
     (gobj:object-unref action))
 
   (gio:make-menu-item :model menu
