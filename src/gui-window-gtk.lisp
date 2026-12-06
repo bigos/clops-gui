@@ -257,28 +257,29 @@ the client. The reset happens first so the client sees a consistent state."
 
 ;; =============================================================================
 (defun new-window-for-app (app window-title window-menu-fn lisp-window)
-  (let ((window (gtk4:make-application-window :application app)))
+  (let ((window (gtk4:make-application-window :application app))
+        (menu (when window-menu-fn
+                (funcall window-menu-fn app lisp-window))))
     (gtk4:application-add-window app window)
 
-    (when window-menu-fn
-      (let ((menu  (funcall window-menu-fn app lisp-window)))
-        ;; this is only for F10 menu
-        ;; aaargh!!! looks like the menu problem is an accessibility feature
-        ;; https://discourse.gnome.org/t/is-it-possible-to-disable-menu-focus/17928/6
-        ;; is_sensitive was promising, but I did not find the way to use it with gir
-        (setf (gtk4:window-handle-menubar-accel-p window) nil)
-        (setf (gtk4:application-menubar app) menu)
-        (setf (gtk4:application-window-show-menubar-p window) T)
-        (setf (gui-window:gir-menu-bar lisp-window) (gtk4:application-menubar app))))
+    (when menu
+      ;; this is only for F10 menu
+      ;; aaargh!!! looks like the menu problem is an accessibility feature
+      ;; https://discourse.gnome.org/t/is-it-possible-to-disable-menu-focus/17928/6
+      ;; is_sensitive was promising, but I did not find the way to use it with gir
+      (setf (gtk4:window-handle-menubar-accel-p window) nil)
+      (unless (gtk4:application-menubar app)
+        (setf (gtk4:application-menubar app) menu))
+      (setf (gtk4:application-window-show-menubar-p window) T
+            (gui-window:gir-menu-bar lisp-window) menu))
 
-    (setf (gtk4:window-title window) window-title)
-    (setf (gtk4:window-default-size window) (list *initial-window-width*
+    (setf (gtk4:window-title window) window-title
+          (gtk4:window-default-size window) (list *initial-window-width*
                                                   *initial-window-height*))
 
     (let ((box (gtk4:make-box :orientation gtk4:+orientation-vertical+
                               :spacing 0)))
       (let ((canvas (gtk4:make-drawing-area)))
-
         (setf (gtk4:widget-vexpand-p canvas) T
               (gtk4:drawing-area-draw-func canvas) (list (cffi:callback gui-drawing:%draw-func)
                                                          (cffi:null-pointer)
@@ -292,7 +293,7 @@ the client. The reset happens first so the client sees a consistent state."
 
     (window-events window lisp-window)
 
-    (format t "actions defined for app ~A~%"  (gio:action-group-list-actions app))
+    (format t "actions defined for app ~A~%" (gio:action-group-list-actions app))
 
     (gtk4:window-present window)
 
