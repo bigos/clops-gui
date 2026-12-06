@@ -19,14 +19,18 @@
    (all-widgets :std (make-hash-table):documentation "All generations of widgets that eventually lead to the window. May be useful in finding current widget")))
 
 ;;; ========================== window manipulation =============================
-
 (defmethod redraw-canvas ((window lisp-window) &optional log)
   (etypecase (gir-window window)
     (keyword
-     (gui-drawing:simulate-draw-func (gui-app:window-get gui-app:*lisp-app* window) log))
+     (let ((sim-win (gui-app:window-get gui-app:*lisp-app* (gir-window window))))
+       (unless sim-win
+         (error "No simulated window registered for key ~S" (gir-window window)))
+       (gui-drawing:simulate-draw-func sim-win log)))
     (t
-     (gtk4:widget-queue-draw
-      (serapeum:~> window gir-window gtk4:widget-first-child gtk4:widget-first-child)))))
+     (let ((canvas (or (gir-canvas window)
+                       (serapeum:~> window gir-window gtk4:widget-first-child gtk4:widget-first-child))))
+       (when canvas
+         (gtk4:widget-queue-draw canvas))))))
 
 (defmethod window-resize (w h win)
   (setf (dimensions (gui-app:window-get gui-app:*lisp-app* win)) (cons w h)))
