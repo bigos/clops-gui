@@ -625,16 +625,13 @@ coordinates computed. Returns (values column c1 c2)."
       (is (null (hovered-nodes 200 200 column c1 c2))))))
 
 ;;; ------------------------- empty containers (all four) ----------------------
-;;; Expected to FAIL today: GROW uses MAXIMIZE, which returns NIL over no
-;;; children, so an empty container ends up with a NIL width or height (the
-;;; height for node-right and node-left, the width for node-down and node-up).
 (test empty-containers-have-zero-size
-  "A container with no children has width 0 and height 0, never NIL."
-  (dolist (maker '(boxes::make-node-right boxes::make-node-left
-                   boxes::make-node-down  boxes::make-node-up))
-    (let ((box (funcall maker 5 5 10 10 "gray")))
-      (boxes::add-children box '())
-      (is (eql 0 (boxes:width box))
-          "~S: width after adding no children is ~S" maker (boxes:width box))
-      (is (eql 0 (boxes:height box))
-          "~S: height after adding no children is ~S" maker (boxes:height box)))))
+      "A container with no children has width 0 and height 0, never NIL."
+      (dolist (maker '(boxes::make-node-right boxes::make-node-left
+                       boxes::make-node-down  boxes::make-node-up))
+        (let ((box (funcall maker 5 5 10 10 "gray")))
+          (boxes::add-children box '())
+          (is (eql 0 (boxes:width box))
+              "~S: width after adding no children is ~S" maker (boxes:width box))
+          (is (eql 0 (boxes:height box))
+              "~S: height after adding no children is ~S" maker (boxes:height box)))))
