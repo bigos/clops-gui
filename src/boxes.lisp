@@ -332,41 +332,39 @@ integer, which also rules out a zero step that would never finish."
   ; do nothing
   )
 
+(defun %max-children-dimension (box dimension)
+  (or (loop for c in (children box)
+            maximize (funcall dimension c))
+      0))
+
 (defmethod grow ((box node-right))
-  (let ((wh (cons (loop for c in (children box) sum      (width  c))
-                  (loop for c in (children box) maximize (height c)))))
-    (setf (width  box) (car wh))
-    (setf (height box) (cdr wh))))
+  (setf (width box)  (%sum-children-dimension box 'width)
+        (height box) (%max-children-dimension box 'height)))
 
 (defmethod grow ((box node-left))
-  (let ((wh (cons (loop for c in (children box) sum      (width  c))
-                  (loop for c in (children box) maximize (height c)))))
-    (setf (width  box) (car wh))
-    (loop for c  in (reverse (children box))
+  (let ((w (%sum-children-dimension box 'width))
+        (h (%max-children-dimension box 'height)))
+    (setf (width box) w)
+    (loop for c in (reverse (children box))
           for sw = (width c) then (+ sw (width c))
           do (setf (coordinates-relative c)
-                   (make-coordinates-relative (- sw
-                                                 (width c))
-                                              0)))
-    (setf (height box) (cdr wh))))
+                   (make-coordinates-relative (- sw (width c)) 0)))
+    (setf (height box) h)))
 
 (defmethod grow ((box node-down))
-  (let ((wh (cons (loop for c in (children box) maximize (width  c))
-                  (loop for c in (children box) sum      (height c)))))
-    (setf (width  box) (car wh))
-    (setf (height box) (cdr wh))))
+  (setf (width box)  (%max-children-dimension box 'width)
+        (height box) (%sum-children-dimension box 'height)))
 
 (defmethod grow ((box node-up))
-  (let ((wh (cons (loop for c in (children box) maximize (width  c))
-                  (loop for c in (children box) sum      (height c)))))
-    (setf (width  box) (car wh))
-    (setf (height box) (cdr wh))
-    (loop for c  in (reverse (children box))
+  (let ((w (%max-children-dimension box 'width))
+        (h (%sum-children-dimension box 'height)))
+    (setf (width box) w
+          (height box) h)
+    (loop for c in (reverse (children box))
           for sh = (height c) then (+ sh (height c))
           do (setf (coordinates-relative c)
-                   (make-coordinates-relative 0
-                                              (- sh
-                                                 (height c)))))))
+                   (make-coordinates-relative 0 (- sh (height c)))))))
+
 
 ;;; ============================================================================
 (defun %sum-children-dimension (parent dimension)
