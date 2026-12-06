@@ -268,8 +268,10 @@
     (is-true (gui-app:window-remove gui-app:*lisp-app* win1))
     (is (null (gui-app:current-focus gui-app:*lisp-app*)))
     (is (null (gui-app:current-motion gui-app:*lisp-app*)))
-    (is (null (gui-app:mouse-coordinates gui-app:*lisp-app*)))
-    (is-true (gui-app:current-focus-window gui-app:*lisp-app* win2))))
+    (is-false (gui-app:current-focus-window gui-app:*lisp-app* win1))
+    (is-false (gui-app:current-motion-window-p gui-app:*lisp-app* win1))
+    (is (null (gui-app:window-get gui-app:*lisp-app* :win-1)))
+    (is (eq win2 (gui-app:window-get gui-app:*lisp-app* :win-2)))))
 
 (test window-remove-accepts-lisp-window-and-handles-missing-key
   "WINDOW-REMOVE accepts a LISP-WINDOW instance and warns/returns NIL on unknown keys."
