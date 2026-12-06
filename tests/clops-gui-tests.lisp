@@ -334,10 +334,6 @@ loop forever."
     (dolist (box-width '(0 16))
       (is (string= "a" (boxes::string-in-width *sample-text* box-width))))))
 
-;;; The next three tests describe the behavior we want. By my reading of the
-;;; code they FAIL today: when the text overflows, the loop stops on the first
-;;; prefix that is too wide and returns that prefix, paired with the size of the
-;;; previous (fitting) prefix. An empty string probably returns NIL.
 (test string-in-width-truncates-to-longest-fitting-prefix
   "The truncated text fits in the box width minus the margin, and is the longest
   prefix that does."
