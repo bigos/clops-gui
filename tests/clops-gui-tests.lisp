@@ -340,7 +340,7 @@ loop forever."
 ;;; previous (fitting) prefix. An empty string probably returns NIL.
 (test string-in-width-truncates-to-longest-fitting-prefix
   "The truncated text fits in the box width minus the margin, and is the longest
-prefix that does."
+  prefix that does."
   (with-cairo-context
     (let* ((box-width (box-width-admitting *sample-text* 4))
            (usable    (- box-width 16)))
@@ -364,6 +364,7 @@ prefix that does."
   "Empty text gives an empty string, not NIL, so SHOW-TEXT has something to draw."
   (with-cairo-context
     (is (equal "" (boxes::string-in-width "" 200)))))
+
 
 ;;; ========================= boxes text wrapping ==============================
 ;;; SPLIT-TEXT-INTO-LINES is pure string logic, so it is tested directly. The
