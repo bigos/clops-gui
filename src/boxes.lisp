@@ -12,7 +12,7 @@
    (height)))
 ;;; and more classes in a separate file
 
-(defclass/std box       ()
+(defclass/std box ()
   ((parent)
    (coordinates-relative :type coordinates-relative)
    (coordinates-absolute :type coordinates-absolute)
@@ -56,7 +56,7 @@
 
 ;;; !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-(defclass/std model       ()
+(defclass/std model ()
   ((bbx)
    (bby)
    (grw)
@@ -84,8 +84,7 @@
                  :bby 20
                  :grw 30
                  :grh 30
-                 :tbw 60
-                 ))
+                 :tbw 60))
 
 (defun make-coordinates-absolute (x y)
   (make-instance 'coordinates-absolute :x x :y y))
@@ -96,35 +95,35 @@
 (defun make-node (x y width height color)
   (make-instance 'node
                  :coordinates-relative (make-coordinates-relative x y)
-                 :width  width
+                 :width width
                  :height height
                  :color color))
 
 (defun make-node-right (x y width height color)
   (make-instance 'node-right
                  :coordinates-relative (make-coordinates-relative x y)
-                 :width  width
+                 :width width
                  :height height
                  :color color))
 
 (defun make-node-left (x y width height color)
   (make-instance 'node-left
                  :coordinates-relative (make-coordinates-relative x y)
-                 :width  width
+                 :width width
                  :height height
                  :color color))
 
 (defun make-node-down (x y width height color)
   (make-instance 'node-down
                  :coordinates-relative (make-coordinates-relative x y)
-                 :width  width
+                 :width width
                  :height height
                  :color color))
 
 (defun make-node-up (x y width height color)
   (make-instance 'node-up
                  :coordinates-relative (make-coordinates-relative x y)
-                 :width  width
+                 :width width
                  :height height
                  :color color))
 
@@ -143,13 +142,12 @@
         (acy (y (coordinates-absolute node)))
         (mpx (car (mouse-position *model*)))
         (mpy (cdr (mouse-position *model*))))
-    (and
-     acx
-     acy
-     mpx
-     mpy
-     (<= acx mpx (+ acx (width  node)))
-     (<= acy mpy (+ acy (height node))))))
+    (and acx
+         acy
+         mpx
+         mpy
+         (<= acx mpx (+ acx (width node)))
+         (<= acy mpy (+ acy (height node))))))
 
 (defmethod mouse-over-p ((node box))
   (and (under-mouse-p node)
@@ -157,25 +155,26 @@
 
 (defmethod absolute-coordinates ((node box))
   (if (null (parent node))
-      (setf (coordinates-absolute node) (make-coordinates-absolute
-                                         (x (coordinates-relative node))
-                                         (y (coordinates-relative node))))
-      (setf (coordinates-absolute node) (make-coordinates-absolute
-                                         (+ (x (coordinates-relative node))
-                                            (x (coordinates-absolute (parent node))))
-                                         (+ (y (coordinates-relative node))
-                                            (y (coordinates-absolute (parent node))))))))
+      (setf (coordinates-absolute node)
+            (make-coordinates-absolute
+             (x (coordinates-relative node))
+             (y (coordinates-relative node))))
+      (setf (coordinates-absolute node)
+            (make-coordinates-absolute
+             (+ (x (coordinates-relative node))
+                (x (coordinates-absolute (parent node))))
+             (+ (y (coordinates-relative node))
+                (y (coordinates-absolute (parent node))))))))
 
 (defmethod render :before ((node box))
   (absolute-coordinates node))
 
 (defmethod render ((node box))
-  ; (warn "parent type ~S widht ~S height ~S" (type-of (parent node)) (width node) (height node))
   (gui-color:set-rgba (color node))
-  (cairo:rectangle   (x (coordinates-absolute node))
-                     (y (coordinates-absolute node))
-                     (width node)
-                     (height node))
+  (cairo:rectangle (x (coordinates-absolute node))
+                   (y (coordinates-absolute node))
+                   (width node)
+                   (height node))
   (cairo:fill-path)
   ;; frame
   (when (mouse-over-p node)
@@ -226,10 +225,10 @@
 
 (defun render-node-text-truncate (node)
   (gui-color:set-rgba (color node))
-  (cairo:rectangle   (x (coordinates-absolute node))
-                     (y (coordinates-absolute node))
-                     (width node)
-                     (height node))
+  (cairo:rectangle (x (coordinates-absolute node))
+                   (y (coordinates-absolute node))
+                   (width node)
+                   (height node))
   (cairo:fill-path)
 
   (multiple-value-bind (str width height)
@@ -237,11 +236,10 @@
     (declare (ignore width))
     (when (null height)
       (setf height *default-line-height*))
-    (progn
-      (cairo:move-to (x (coordinates-absolute node))
-                     (+ height (y (coordinates-absolute node))))
-      (gui-color:set-rgba "black")
-      (cairo:show-text str))))
+    (cairo:move-to (x (coordinates-absolute node))
+                   (+ height (y (coordinates-absolute node))))
+    (gui-color:set-rgba "black")
+    (cairo:show-text str)))
 
 (defun split-text-into-lines (text line-length)
   "Split TEXT into consecutive chunks of LINE-LENGTH characters. Every chunk but
@@ -281,16 +279,15 @@
       (wrapped-text-layout (text node) (width node))
     (let ((draw-height (or (height node) computed-height)))
       (gui-color:set-rgba (color node))
-      (cairo:rectangle   (x (coordinates-absolute node))
-                         (y (coordinates-absolute node))
-                         (width node)
-                         draw-height)
+      (cairo:rectangle (x (coordinates-absolute node))
+                       (y (coordinates-absolute node))
+                       (width node)
+                       draw-height)
       (cairo:fill-path)
       (loop for tf in text-fragments
             for line = 1 then (1+ line)
-            do
-               (cairo:move-to (x (coordinates-absolute node))
-                              (+ (* line line-height)  (y (coordinates-absolute node))))
+            do (cairo:move-to (x (coordinates-absolute node))
+                              (+ (* line line-height) (y (coordinates-absolute node))))
                (gui-color:set-rgba "black")
                (cairo:show-text tf)))))
 
@@ -303,7 +300,7 @@
      (render-node-text-truncate node))
     (wrap
      (render-node-text-wrap node))
-    (T (error "unhandled wrap ~s" (wrap node))))
+    (t (error "unhandled wrap ~s" (wrap node))))
 
   ;; frame
   (when (mouse-over-p node)
@@ -311,19 +308,19 @@
 
 (defmethod render ((node node-character))
   (gui-color:set-rgba (color node))
-  (cairo:rectangle   (x (coordinates-absolute node))
-                     (y (coordinates-absolute node))
-                     (width node)
-                     (height node))
+  (cairo:rectangle (x (coordinates-absolute node))
+                   (y (coordinates-absolute node))
+                   (width node)
+                   (height node))
   (cairo:fill-path)
 
   (cairo:select-font-face (font-face node) (font-slant node) (font-weight node))
   (cairo:set-font-size (font-size node))
   (cairo:move-to (x (coordinates-absolute node))
                  (+ (y (coordinates-absolute node))
-                    (1+ (floor (* (/ 3 4)  (font-size node))))))
+                    (1+ (floor (* (/ 3 4) (font-size node))))))
   (gui-color:set-rgba (font-color node))
-  (cairo:show-text (format nil "~A" (bchar node) ))
+  (cairo:show-text (format nil "~A" (bchar node)))
   ;; frame
   (when (mouse-over-p node)
     (render-frame node)))
@@ -339,13 +336,13 @@
    (+ (width node) (x (coordinates-absolute node)))
    (y (coordinates-absolute node)))
   (cairo:line-to
-   (+ (width node)  (x (coordinates-absolute node)))
+   (+ (width node) (x (coordinates-absolute node)))
    (+ (height node) (y (coordinates-absolute node))))
   (cairo:stroke)
 
   (gui-color:set-rgba "red")
   (cairo:move-to
-   (+ (width node)  (x (coordinates-absolute node)))
+   (+ (width node) (x (coordinates-absolute node)))
    (+ (height node) (y (coordinates-absolute node))))
   (cairo:line-to
    (x (coordinates-absolute node))
@@ -362,11 +359,10 @@
       0))
 
 (defmethod grow ((box box))
-                                        ; do nothing
-  )
+  nil)
 
 (defmethod grow ((box node-right))
-  (setf (width box)  (%sum-children-dimension box 'width)
+  (setf (width box) (%sum-children-dimension box 'width)
         (height box) (%max-children-dimension box 'height)))
 
 (defmethod grow ((box node-left))
@@ -380,7 +376,7 @@
     (setf (height box) h)))
 
 (defmethod grow ((box node-down))
-  (setf (width box)  (%max-children-dimension box 'width)
+  (setf (width box) (%max-children-dimension box 'width)
         (height box) (%sum-children-dimension box 'height)))
 
 (defmethod grow ((box node-up))
@@ -392,7 +388,6 @@
           for sh = (height c) then (+ sh (height c))
           do (setf (coordinates-relative c)
                    (make-coordinates-relative 0 (- sh (height c)))))))
-
 
 ;;; ============================================================================
 (defun %sum-children-dimension (parent dimension)
@@ -409,8 +404,6 @@
   (setf (children parent) (append (children parent) (list child))))
 
 (defmethod add-child ((parent node-right) (child box))
-  ;; (assert (not (slot-boundp child 'coordinates-relative)) nil "coordinates-relative must not be set")
-
   (setf (coordinates-relative child)
         (make-coordinates-relative (%sum-children-dimension parent 'width)
                                    0)))
@@ -425,7 +418,7 @@
 (defmethod add-child ((parent node-down) (child box))
   (setf (coordinates-relative child)
         (make-coordinates-relative 0
-                                  (%sum-children-dimension parent 'height))))
+                                   (%sum-children-dimension parent 'height))))
 
 (defmethod add-child ((parent node-up) (child box))
   (setf (coordinates-relative child)
@@ -438,18 +431,15 @@
 (defmethod add-children ((parent box) children)
   "Adds children. Returns parent."
   (loop for cx in children
-        do
-           (if (and (atom cx) cx) ; leaf node
+        do (if (and (atom cx) cx) ; leaf node
                (add-child parent cx)
                (loop for c in cx
                      do (add-child parent c))))
   (grow parent)
   parent)
 
-;;; --- defgenerics (grouped by protocol) --------------------------------------
-
 ;;; --- inspectors -------------------------------------------------------------
-(defun print-object-inner (obj  stream)
+(defun print-object-inner (obj stream)
   (print-unreadable-object (obj stream :type t :identity t)
     (format stream "~a"
             (loop for sl in (sb-mop:class-slots (class-of obj))
@@ -457,11 +447,7 @@
                   collect (cons slot-name
                                 (if (slot-boundp obj slot-name)
                                     (format nil "~S" (slot-value obj slot-name))
-                                    (format nil "---unbound---" )))))))
-
-;;; replace T with concrete classes
-;; (defmethod print-object ((obj T) stream)
-;;   (print-object-inner obj stream))
+                                    (format nil "---unbound---")))))))
 
 (defmethod print-object ((obj box) stream)
   (print-unreadable-object (obj stream :type t :identity t)
@@ -474,8 +460,7 @@
             (if (slot-boundp obj 'coordinates-relative)
                 (cons (x (coordinates-relative obj))
                       (y (coordinates-relative obj)))
-                :unbount-relative)
-            )))
+                :unbound-relative))))
 
 (defmethod print-object ((obj node-character) stream)
   (print-unreadable-object (obj stream :type t :identity t)
