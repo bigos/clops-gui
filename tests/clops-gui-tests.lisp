@@ -484,9 +484,10 @@ SECONDS. SBCL only."
   (with-cairo-context
     (with-time-limit (3)
       (let ((node (wrap-test-node "abc" 10000)))
-        (boxes::render-node-text-wrap node)
+        (boxes::update-wrapped-height node)
         (is (= (+ 2 (cdr (measured-extents "abc")))
-               (boxes:height node)))))))
+               (boxes:height node)))
+        (boxes::render-node-text-wrap node)))))
 
 (test render-node-text-wrap-height-matches-the-number-of-lines
   "Text that needs exactly two lines gives a node two lines high."
@@ -494,17 +495,20 @@ SECONDS. SBCL only."
     (with-time-limit (3)
       (let ((node (wrap-test-node "abcdefgh"
                                   (box-width-admitting "abcdefgh" 4))))
-        (boxes::render-node-text-wrap node)
+        (boxes::update-wrapped-height node)
         (is (= (* 2 (+ 2 (cdr (measured-extents "abcd"))))
-               (boxes:height node)))))))
+               (boxes:height node)))
+        (boxes::render-node-text-wrap node)))))
 
 (test render-node-text-wrap-empty-text-terminates
   "Empty text finishes, as one empty line at the default line height of 20."
   (with-cairo-context
     (with-time-limit (3)
       (let ((node (wrap-test-node "" 100)))
-        (boxes::render-node-text-wrap node)
-        (is (= 22 (boxes:height node)))))))
+        (boxes::update-wrapped-height node)
+        (is (= 22 (boxes:height node)))
+        (boxes::render-node-text-wrap node)))))
+
 
 ;;; ========================= boxes node-left and node-up ======================
 ;;; node-left lays children out right to left: the first child sits at the right
