@@ -1,23 +1,26 @@
 (declaim (optimize (speed 0) (safety 3) (debug 3)))
+
 ;;; ============================ package gui-window ============================
 (in-package #:gui-window)
 
 (defclass/std lisp-window ()
-  ((gir-window  :type (or gir::object-instance keyword)
-                :documentation "Either gir window or symbol used in test drawing")
+  ((gir-window  :type (or gir::object-instance keyword null)
+                :documentation "Either gir window, keyword used in test drawing, or nil")
    (gir-menu-bar :type (or gir::object-instance null)
                  :documentation "Either gir menu or null")
    (gir-canvas :type (or gir::object-instance null)
                :documentation "Either gir canvas or null")
-   (dimensions  :documentation "Cons with width and height or resized window")
-   (children   :documentation "List of widgets whose parent is the window")
-   (all-widgets :std (make-hash-table):documentation "All generations of widgets that eventually lead to the window. May be useful in finding current widget")))
+   (dimensions  :documentation "Cons with width and height of resized window")
+   (children    :documentation "List of widgets whose parent is the window")
+   (all-widgets :std (make-hash-table)
+                :documentation "All generations of widgets that eventually lead to the window")))
 
 ;;; ========================== window manipulation =============================
 (defmethod redraw-canvas ((window lisp-window) &optional log)
   (etypecase (gir-window window)
     (keyword
-     (let ((sim-win (gui-app:window-get gui-app:*lisp-app* (gir-window window))))
+     (let ((sim-win (and gui-app:*lisp-app*
+                         (gui-app:window-get gui-app:*lisp-app* (gir-window window)))))
        (unless sim-win
          (error "No simulated window registered for key ~S" (gir-window window)))
        (gui-drawing:simulate-draw-func sim-win log)))
@@ -28,20 +31,25 @@
          (gtk4:widget-queue-draw canvas))))))
 
 (defmethod window-resize (w h win)
-  (setf (dimensions (gui-app:window-get gui-app:*lisp-app* win)) (cons w h)))
+  (let ((app-win (and gui-app:*lisp-app*
+                      (gui-app:window-get gui-app:*lisp-app* win))))
+    (when app-win
+      (setf (dimensions app-win) (cons w h)))))
 
 (defmethod window-hkey ((window gir::object-instance))
   (cffi:pointer-address (gir::this-of window)))
+
 (defmethod window-hkey ((window symbol))
   "This form is only used in simulated drawing, but not in gtk4"
   window)
+
 (defmethod window-hkey ((window lisp-window))
-  (window-hkey
-   (gir-window window)))
+  (window-hkey (gir-window window)))
 
 ;;; after handling menu action we need to steal focus if we do not want the menu to keep the annoying focus
 (defmethod steal-focus ((lisp-window lisp-window))
-  (setf (gtk4:root-focus (gir-window lisp-window)) nil)
-  (setf (gtk4:root-focus (gir-window lisp-window)) (gir-window lisp-window)))
+  (when (gir-window lisp-window)
+    (setf (gtk4:root-focus (gir-window lisp-window)) nil)
+    (setf (gtk4:root-focus (gir-window lisp-window)) (gir-window lisp-window))))
 
 ;;; ============================ window child widgets ==========================
