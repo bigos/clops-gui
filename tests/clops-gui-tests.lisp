@@ -5,6 +5,13 @@
 
 (in-suite clops-gui-suite)
 
+(defmacro with-time-limit ((seconds) &body body)
+  "Run BODY, but fail the current test instead of hanging if it takes longer than
+SECONDS. SBCL only."
+  `(handler-case (sb-ext:with-timeout ,seconds ,@body)
+     (sb-ext:timeout ()
+       (fail "timed out after ~D seconds, probably an endless loop" ,seconds))))
+
 (defun run-the-tests ()
   (run! 'clops-gui-suite))
 
@@ -463,13 +470,6 @@ non-empty, and there are exactly as many lines as needed."
                                 unless (lines-well-formed-p text n)
                                   collect (list text n)))))
     (is (null bad) "badly split (text line-length) pairs: ~S" bad)))
-
-(defmacro with-time-limit ((seconds) &body body)
-  "Run BODY, but fail the current test instead of hanging if it takes longer than
-SECONDS. SBCL only."
-  `(handler-case (sb-ext:with-timeout ,seconds ,@body)
-     (sb-ext:timeout ()
-       (fail "timed out after ~D seconds, probably an endless loop" ,seconds))))
 
 (defun wrap-test-node (text width)
   "A node-text with absolute coordinates (0 0), ready for RENDER-NODE-TEXT-WRAP."
