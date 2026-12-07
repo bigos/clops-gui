@@ -24,13 +24,17 @@
                                        :pixel-based-p nil))
 
   ;; call actual drawing - on the context's gtk4 canvas surface
-  (funcall *client-fn-draw-objects* (gui-app:window-get gui-app:*lisp-app* (gtk4:widget-parent
-                                                                                  (gtk4:widget-parent
-                                                                                   (gir:build-object-ptr (gir:nget gtk4:*ns* "DrawingArea") area))))))
+  (let* ((drawing-area (gir:build-object-ptr (gir:nget gtk4:*ns* "DrawingArea") area))
+         (root-window (gtk4:widget-root drawing-area))
+         (lisp-window (and gui-app:*lisp-app*
+                           root-window
+                           (gui-app:window-get gui-app:*lisp-app* root-window))))
+    (when (and *client-fn-draw-objects* lisp-window)
+      (funcall *client-fn-draw-objects* lisp-window))))
 
 (defun simulate-draw-func (window &optional log)
   (check-type window gui-window:lisp-window)
-  (when (null gui-drawing:*client-fn-draw-objects*)
+  (when (null *client-fn-draw-objects*)
     (error "You forgot to declare drawing function in *client-fn-draw-objects* "))
   (let* ((dims (gui-window:dimensions window))
          (width (or (car dims) 150))
@@ -39,7 +43,7 @@
          (context (cairo:create-context surface)))
     (unwind-protect
          (let ((cairo:*context* context))
-           (funcall gui-drawing:*client-fn-draw-objects* window)
+           (funcall *client-fn-draw-objects* window)
            (when log
              (cairo:surface-write-to-png
               surface
