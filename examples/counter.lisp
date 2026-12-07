@@ -1,229 +1,315 @@
 (declaim (optimize (speed 0) (safety 3) (debug 3)))
 
-;;;; Example counter
+;;;; Example moving-boxes
 
-;;; load ===================================================================
-;; (load "~/Programming/Lisp/clops-gui/examples/counter.lisp")
+;; (load "~/Programming/Lisp/clops-gui/examples/moving-boxes.lisp")
 
-(ql:quickload '(:clops-gui) :silent nil)
+(ql:quickload :clops-gui :silent t)
 
-;;; package ================================================================
-(defpackage #:counter
+(defpackage #:moving-boxes
   (:use #:cl)
-  (:import-from :serapeum
-   :~>)
-  (:import-from :defclass-std
-   :defclass/std)
-  (:import-from
-   :boxes
-   ;; ---
-   :*model*
-   :make-coordinates-relative
-   :make-coordinates-absolute
-   :make-model
-   :make-node
-   :make-node-left
-   :make-node-right
-   :make-node-up
-   :make-node-down
-   :make-node-auto
-   :add-children
-   :node-text
-   :node-character
-   :bbx
-   :bby
-   :grw
-   :grh
-   :tbw
-   :mouse-position
-   :mouse-over-p
-   :text
-   :wrap
-   :width
-   :height
-   :render
-   :boxes-window))
+  (:import-from :boxes
+                :*model*
+                :make-coordinates-relative
+                :make-coordinates-absolute
+                :make-model
+                :make-node
+                :make-node-left
+                :make-node-right
+                :make-node-up
+                :make-node-down
+                :make-node-auto
+                :add-children
+                :node-text
+                :node-character
+                :bbx
+                :bby
+                :grw
+                :grh
+                :tbw
+                :mouse-position
+                :text
+                :wrap
+                :width
+                :height
+                :render
+                :update-wrapped-height
+                :boxes-window)
+  (:export #:init
+           #:main
+           #:draw-window
+           #:process-gtk-event
+           #:experiment-init
+           #:experimental-run))
 
-(in-package #:counter)
+(in-package #:moving-boxes)
 
-;;; minimal window -------------------------------------------------------------
+;;; === helpers ================================================================
+(defun window-snap-shot (lisp-window)
+  (warn "== screen shot ~S" lisp-window)
+  (gui-drawing:simulate-draw-func lisp-window))
 
+(defun show-my-text (x y font-size str &optional (color "black"))
+  (gui-color:set-rgba color)
+  (boxes::apply-default-text-font boxes::*default-font-face* font-size)
+  (cairo:move-to x y)
+  (cairo:show-text str))
 
-(defclass/std counter-window (boxes::boxes-window) (()))
+(defun text-size (text text-size)
+  (boxes::apply-default-text-font boxes::*default-font-face* text-size)
+  (multiple-value-bind (xb yb width height)
+      (handler-bind
+          ((alexandria:simple-style-warning
+             (lambda (warning)
+               (when (alexandria:starts-with-subseq
+                      "bare references to struct types are deprecated."
+                      (simple-condition-format-control warning))
+                 (muffle-warning warning)))))
+        (cairo:text-extents (format nil "~A" text)))
+    (list :xb xb :yb yb :width width :height height)))
 
-(defparameter b-plu (make-instance
-                     'node-text
-                     :coordinates-relative (make-coordinates-relative 50 200)
-                     :width 50
-                     :height 50
-                     :color "red"
-                     :wrap 'truncate
-                     :text "Plus"))
+(defun sample-text-content ()
+  (let ((candidates (list (merge-pathnames "README.org"
+                                         (asdf:system-source-directory :clops-gui))
+                          (merge-pathnames "clops-gui.asd"
+                                         (asdf:system-source-directory :clops-gui))
+                          (merge-pathnames ".bashrc" (user-homedir-pathname)))))
+    (or (loop for path in candidates
+              when (and path (probe-file path))
+                return (alexandria:read-file-into-string path))
+        "(defun demo () :ok)")))
 
-(defparameter b-eq (make-instance
-                    'node-text
-                    :coordinates-relative (make-coordinates-relative 150 200)
-                    :width 150
-                    :height 50
-                    :color "orange"
-                    :wrap 'truncate
-                    :text "0"))
+(defun add-children-text (world text-string)
+  (let ((text-container (make-node 20
+                                   340
+                                   (- (width world) 20 20)
+                                   (- (height world) 360) "yellow")))
+    (add-children text-container
+                  (let* ((fsize 18)
+                         (margin-horizontal 0)
+                         (margin-vertical 0)
+                         (text-data (text-size "ly()" fsize))
+                         (twidth (max 1 (floor (/ (getf text-data :width) 4))))
+                         (theight (max 1 (getf text-data :height)))
+                         (bwidth twidth)
+                         (bheight theight))
+                    (loop for last-char = nil then c
+                          for row = 0 then (if (eql last-char #\Newline) (1+ row) row)
+                          for col = 0 then (if (eql last-char #\Newline) 0 (1+ col))
+                          for relx = (+ margin-horizontal
+                                        (ceiling (* col (1+ twidth))))
+                          for rely = (+ margin-vertical
+                                        (ceiling (* row (1+ theight))))
+                          for c across text-string
+                          unless (let ((max-x-coord (+ relx bwidth))
+                                       (max-y-coord (+ rely bheight)))
+                                   (or (>= max-x-coord (- (width text-container) 10))
+                                       (>= max-y-coord (height text-container))))
+                            collect (make-instance 'node-character
+                                                   :bchar c
+                                                   :font-size fsize
+                                                   :coordinates-relative
+                                                   (make-coordinates-relative relx rely)
+                                                   :width bwidth
+                                                   :height bheight
+                                                   :color "pink"))))))
 
-(defparameter b-min (make-instance
-                     'node-text
-                     :coordinates-relative (make-coordinates-relative 350 200)
-                     :width 50
-                     :height 50
-                     :color "yellow"
-                     :wrap 'truncate
-                     :text "Minus"))
+;;; === draw window ============================================================
+(defmethod draw-window ((window boxes-window))
+  (let ((cv 0.9))
+    (cairo:set-source-rgb cv cv cv)
+    (cairo:paint))
 
-(defparameter counter 0)
+  (show-my-text 10 30 15 "Please code something")
 
-;;; drawing ====================================================================
-(defmethod draw-window ((window counter-window))
-  ;; paint background
-  (let ((cv 0.95)) (cairo:set-source-rgb  cv cv cv))
-  (cairo:paint)
-
-  (progn
-    (cairo:select-font-face "Ubuntu Mono" :italic :bold)
-    (cairo:set-font-size 10)
-    (cairo:move-to 10 10)
-    (gui-window:set-rgba "black")
-    (cairo:show-text (format nil "try moving the mouse over the window and outside of it")))
-
-
-  (cairo:select-font-face "Ubuntu Mono" :italic :bold)
-  (cairo:set-font-size 15)
-  (cairo:move-to 10 100)
-  (let ((cmotion    (gui-app:current-motion-window-p gui-app:*lisp-app* window)))
-    (if cmotion
-        (gui-window:set-rgba "green")
-        (gui-window:set-rgba "red"))
-    (cairo:show-text (format nil "motion ~A" cmotion)))
-
-  ;; pink square follows the mouse
-  (let ((app gui-app:*lisp-app*))
-    (when (and (eq (gui-app:current-motion app)
-                   window)
-               (gui-app:mouse-coordinates app))
-      (gui-window:set-rgba "pink")
-      (cairo:rectangle
-       (car (gui-app:mouse-coordinates app))
-       (cdr (gui-app:mouse-coordinates app))
-       25
-       25)
-      (cairo:fill-path)))
-  ;; ==================================================================
-
-  (let ((world (make-node 0 0 (width window) (height window) "#cccccc88")))
-
-    (boxes:absolute-coordinates world)
-    (setf (text b-eq) (format nil "~S" counter))
+  (let* ((world (make-node 0 0 (width window) (height window) "#cccccc88"))
+         (wrapped-node (make-instance 'node-text
+                                      :coordinates-relative (make-coordinates-relative 10 50)
+                                      :width (tbw *model*)
+                                      :height 30
+                                      :color "white"
+                                      :wrap 'wrap
+                                      :text "Wrapping the second text is more challenging.")))
+    (update-wrapped-height wrapped-node)
 
     (add-children world
                   (list
-                   ;; for the counter we do not need those examples
-                   ;; (add-children (make-node 10
-                   ;;                          10
-                   ;;                          50 50 "purple")
-                   ;;               (list
-                   ;;                (make-node 10 10 25 25 "violet")))
-                   (add-children b-plu  nil)
-                   (add-children b-eq   nil)
-                   (add-children b-min  nil)))
+                   (add-children (make-node (bbx *model*)
+                                            (bby *model*)
+                                            50 50 "purple")
+                                 (list
+                                  (make-node 10 10 25 25 "violet")))
+                   (add-children (make-node-right 20 80 100 100 "black")
+                                 (list
+                                  (make-node-auto 20 30 "red")
+                                  (make-node-auto (grw *model*) (grh *model*) "green")
+                                  (make-node-auto 40 30 "blue")))
+                   (add-children (make-node-left 220 80 100 100 "black")
+                                 (list
+                                  (make-node-auto 20 30 "red")
+                                  (make-node-auto (grw *model*) (grh *model*) "green")
+                                  (make-node-auto 40 30 "blue")))
+                   (add-children (make-node-down 20 220 101 101 "grey")
+                                 (list
+                                  (make-node-auto 30 20 "red")
+                                  (make-node-auto (grw *model*) (grh *model*) "green")
+                                  (make-node-auto 30 40 "blue")))
+                   (add-children (make-node-up 220 220 101 101 "grey")
+                                 (list
+                                  (make-node-auto 30 20 "red")
+                                  (make-node-auto (grw *model*) (grh *model*) "green")
+                                  (make-node-auto 30 40 "blue")))
+                   (add-children (make-node (floor (/ (width world) 2))
+                                            50
+                                            (- (floor (/ (width world) 2)) 20)
+                                            280
+                                            "mediumseagreen")
+                                 (list
+                                  (make-instance 'node-text
+                                                 :coordinates-relative (make-coordinates-relative 10 10)
+                                                 :width (tbw *model*)
+                                                 :height 30
+                                                 :color "yellow"
+                                                 :wrap 'truncate
+                                                 :text "Trimming the first text was easy.")
+                                  wrapped-node))
+                   (add-children-text world (sample-text-content))))
 
-    ;; (warn "adding absolute coordinates -----------------------------------")
     (boxes:absolute-coordinates world)
-
-    ;; (warn "rendering -----------------------------------------------")
     (render world)))
 
-;;; events =====================================================================
-(defmethod process-event ((lisp-window counter-window) event &rest args)
-  (unless (eq event :timeout)
+;;; === events =================================================================
+(defmethod move-b1 ((model boxes::model) direction)
+  (cond ((equal direction "Left")
+         (decf (bbx model) 5))
+        ((equal direction "Right")
+         (incf (bbx model) 5))
+        ((equal direction "q")
+         (decf (grw model) 5))
+        ((equal direction "w")
+         (incf (grw model) 5))
+        ((equal direction "b")
+         (decf (grh model) 5))
+        ((equal direction "h")
+         (incf (grh model) 5))
+        ((equal direction "a")
+         (decf (tbw model) 5))
+        ((equal direction "s")
+         (incf (tbw model) 5))
+        (t
+         (warn "un-handled key ~S" direction))))
+
+(defmethod process-gtk-event ((lisp-window boxes-window) event &rest args)
+  (unless (member event '(:timeout :motion))
     (warn "event ~S ~S" event args))
 
   (case event
     (:timeout
-     ;; do nothing yet
-     )
+     nil)
     ((:motion :motion-enter)
-     ;; we use simple case with one window so we ignore the window argument
      (destructuring-bind ((x y)) args
-       (setf (mouse-position *model*) (cons x y))
+       (when *model*
+         (setf (mouse-position *model*) (cons x y)))
        (gui-app:mouse-motion-enter lisp-window x y)))
     (:motion-leave
+     (when *model*
+       (setf (mouse-position *model*) nil))
      (gui-app:mouse-motion-leave))
-    (:focus-enter)
-    (:focus-leave)
+    (:focus-enter
+     nil)
+    (:focus-leave
+     (gui-window-gtk::window-focus-left lisp-window))
     (:pressed
      (destructuring-bind ((button x y)) args
-       (declare (ignore button))
-
-       (cond
-         ((mouse-over-p b-plu)
-          (incf counter)
-          (warn "b-plu ~S" counter))
-         ((mouse-over-p b-eq)
-          (warn "b-eq"))
-         ((mouse-over-p b-min)
-          (decf counter)
-          (warn "b-min ~s" counter))
-         (T (warn "no button")))
-
-       ))
+       (declare (ignore x y))
+       (gui-app:mouse-button-pressed button)))
     (:released
-     (gui-app:mouse-button-released))
-    (:scroll)
+     (destructuring-bind ((button x y)) args
+       (declare (ignore x y))
+       (gui-app:mouse-button-released button)))
+    (:scroll
+     nil)
     (:resize
-     (destructuring-bind ((w h)) args
-       (gui-window:window-resize w h lisp-window)
-       (setf (width lisp-window) w
-             (height lisp-window) h)))
+     (destructuring-bind ((width height)) args
+       (gui-window:window-resize width height lisp-window)
+       (setf (width lisp-window) width
+             (height lisp-window) height)))
     (:key-pressed
      (destructuring-bind ((entered key-name key-code mods)) args
-       (format t "~&>>> key pressed ~S~%" (list entered key-name key-code mods))
-       ))
+       (warn "key pressed ~S~%" (list entered key-name key-code mods))
+       (when (equal key-name "Pause")
+         (window-snap-shot lisp-window))
+       (move-b1 *model* key-name)))
+    (:menu-simple
+     (destructuring-bind ((menu-item)) args
+       (warn "pressed menu item ~a" menu-item)
+       (cond
+         ((equal menu-item "quit")
+          (gui-window-gtk:close-all-windows-and-quit))
+         (t
+          (warn "not handled menu-item ~S" menu-item)))))
     (otherwise
      (warn "not handled event ~S ~S" event args)))
 
-  (gui-window:redraw-canvas lisp-window (format  nil "~A" event)))
+  (gui-window:redraw-canvas lisp-window (format nil "~A" event)))
 
-;;; main =======================================================================
+;;; === main ===================================================================
+(defun menu-bar (app lisp-window)
+  (let ((menu (gio:make-menu)))
+    (gui-menu:build-menu
+     menu
+     (gui-menu:prepare-submenu
+      "File"
+      (gui-menu:prepare-section
+       nil
+       (gui-menu:build-items
+        (gui-menu:prepare-item-simple lisp-window app menu "Quit" "quit"))))
+     (gui-menu:prepare-submenu
+      "Help"
+      (gui-menu:prepare-section
+       nil
+       (gui-menu:build-items
+        (gui-menu:prepare-item-simple lisp-window app menu "About" "about")))))
+    menu))
+
 (defun init ()
-  (setf
-   gui-drawing:*client-fn-draw-objects*  'counter::draw-window
-   gui-window-gtk:*client-fn-menu-bar*      nil
-   gui-events:*client-fn-process-event* 'counter::process-event
-   gui-window-gtk:*initial-window-width*    600
-   gui-window-gtk:*initial-window-height*   400
-   gui-window-gtk:*initial-title*           "Counter"
-   *model* (make-model)))
+  (setf gui-drawing:*client-fn-draw-objects*  'moving-boxes::draw-window
+        gui-window-gtk:*client-fn-menu-bar*    'moving-boxes::menu-bar
+        gui-events:*client-fn-process-event*   'moving-boxes::process-gtk-event
+        gui-window-gtk:*initial-window-width*  790
+        gui-window-gtk:*initial-window-height* 750
+        gui-window-gtk:*initial-title*         "Boxes"
+        *model*                                (make-model)))
 
 (defun main ()
+  (format t "boxes main~%")
   (init)
-  (gui-window-gtk:window-main (make-instance 'counter-window)))
+  (gui-window-gtk:window-main
+   (make-instance 'boxes-window
+                  :width  gui-window-gtk:*initial-window-width*
+                  :height gui-window-gtk:*initial-window-height*)))
 
-(main)
-
-;;; testing ====================================================================
+;;; testing ==================================================================
 (defun experiment-init ()
   (init)
-  (let ((experimental-window (make-instance 'counter-window
-                                            :width  gui-window-gtk:*initial-window-width*
-                                            :height gui-window-gtk:*initial-window-height*)))
+  (let ((experimental-window
+          (make-instance 'boxes-window
+                         :width  gui-window-gtk:*initial-window-width*
+                         :height gui-window-gtk:*initial-window-height*)))
     (setf gui-app:*lisp-app* (gui-app:make-lisp-app nil))
     (setf (gui-window::gir-window experimental-window) :testing)
-
     (gui-window-gtk:window-creation-from-simulation :testing experimental-window)
     experimental-window))
 
-;;    (experimental-run)
 (defun experimental-run ()
   (let ((window (experiment-init)))
-    (process-event window :resize '(600 500))
-    (process-event window :timeout)
-    (process-event window :resize '(500 600))
-    ))
+    (process-gtk-event window :resize '(400 500))
+    (process-gtk-event window :timeout)
+    (process-gtk-event window :resize '(500 600))
+    (process-gtk-event window :key-pressed '("" "Right" 114 NIL))
+    (dotimes (i 5)
+      (declare (ignore i))
+      (process-gtk-event window :key-pressed '("w" "w" 114 NIL)))
+    (dotimes (i 7)
+      (declare (ignore i))
+      (process-gtk-event window :key-pressed '("h" "h" 114 NIL)))))
