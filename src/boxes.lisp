@@ -32,7 +32,7 @@
   ((bchar)
    (font-size :std 15)
    (font-color :std "black")
-   (font-face :std "Ubuntu Mono")
+   (font-face :std *default-font-face*)
    (font-slant :std :normal)
    (font-weight :std :normal)))
 
@@ -68,6 +68,8 @@
 (defparameter *default-font-face* "Ubuntu Mono")
 (defparameter *default-font-size* 20)
 (defparameter *default-line-height* 20)
+
+(defparameter *model* nil)
 
 (defun apply-default-text-font (&optional (face *default-font-face*)
                                           (size *default-font-size*))
@@ -243,10 +245,10 @@
 
 (defun split-text-into-lines (text line-length)
   "Split TEXT into consecutive chunks of LINE-LENGTH characters. Every chunk but
-the last is exactly LINE-LENGTH long; the last holds the remainder and is never
-empty, so text that fits exactly gets no trailing blank line. Empty TEXT gives
-one empty line, so a node still occupies a line. LINE-LENGTH must be a positive
-integer, which also rules out a zero step that would never finish."
+  the last is exactly LINE-LENGTH long; the last holds the remainder and is never
+  empty, so text that fits exactly gets no trailing blank line. Empty TEXT gives
+  one empty line, so a node still occupies a line. LINE-LENGTH must be a positive
+  integer, which also rules out a zero step that would never finish."
   (check-type line-length (integer 1))
   (if (zerop (length text))
       (list "")
@@ -256,7 +258,7 @@ integer, which also rules out a zero step that would never finish."
 
 (defun wrapped-text-layout (text box-width)
   "Return (values LINES LINE-HEIGHT TOTAL-HEIGHT) for TEXT wrapped to BOX-WIDTH
-using the current Cairo font configuration. Does not mutate any node."
+  using the current Cairo font configuration. Does not mutate any node."
   (check-type text string)
   (check-type box-width real)
   (multiple-value-bind (sample line-width raw-height)
@@ -443,10 +445,6 @@ using the current Cairo font configuration. Does not mutate any node."
                      do (add-child parent c))))
   (grow parent)
   parent)
-
-;;; --- defparameter et al -----------------------------------------------------
-
-(defparameter *model* nil)
 
 ;;; --- defgenerics (grouped by protocol) --------------------------------------
 
