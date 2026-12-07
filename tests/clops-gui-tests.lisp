@@ -5,12 +5,29 @@
 
 (in-suite clops-gui-suite)
 
+(defmacro with-cairo-context (&body body)
+  "Run BODY with a live Cairo context on a small image surface, no window needed."
+  (let ((surface (gensym "SURFACE"))
+        (context (gensym "CONTEXT")))
+    `(let* ((,surface (cairo:create-image-surface :argb32 200 100))
+            (,context (cairo:create-context ,surface))
+            (cairo:*context* ,context))
+       (unwind-protect
+            (progn ,@body)
+         (cairo:destroy ,context)
+         (cairo:destroy ,surface)))))
+
 (defmacro with-time-limit ((seconds) &body body)
   "Run BODY, but fail the current test instead of hanging if it takes longer than
 SECONDS. SBCL only."
   `(handler-case (sb-ext:with-timeout ,seconds ,@body)
      (sb-ext:timeout ()
        (fail "timed out after ~D seconds, probably an endless loop" ,seconds))))
+
+(defmacro with-fresh-app (&body body)
+  "Run BODY with a fresh LISP-APP bound to GUI-APP:*LISP-APP*."
+  `(let ((gui-app:*lisp-app* (gui-app:make-lisp-app nil)))
+     ,@body))
 
 (defun run-the-tests ()
   (run! 'clops-gui-suite))
@@ -32,36 +49,33 @@ SECONDS. SBCL only."
 ;;; ========================= gui-app & gui-window =============================
 (test lisp-app-window-registration-and-mouse-state
   "Verify simulated window registration, lookup, removal, and mouse state tracking."
-  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
-         (win (make-instance 'gui-window:lisp-window)))
-    (gui-window-gtk:window-creation-from-simulation :sim-win win)
-    (is (eq win (gui-app:window-get gui-app:*lisp-app* :sim-win)))
-    (is (gui-app:current-focus-window gui-app:*lisp-app* win))
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window)))
+      (gui-window-gtk:window-creation-from-simulation :sim-win win)
+      (is (eq win (gui-app:window-get gui-app:*lisp-app* :sim-win)))
+      (is (gui-app:current-focus-window gui-app:*lisp-app* win))
 
-    (gui-window:window-resize 640 480 win)
-    (is (equal '(640 . 480) (gui-window:dimensions win)))
+      (gui-window:window-resize 640 480 win)
+      (is (equal '(640 . 480) (gui-window:dimensions win)))
 
-    (gui-app:mouse-motion-enter win 12 34)
-    (is (equal '(12 . 34) (gui-app:mouse-coordinates gui-app:*lisp-app*)))
-    (is (gui-app:current-motion-window-p gui-app:*lisp-app* win))
+      (gui-app:mouse-motion-enter win 12 34)
+      (is (equal '(12 . 34) (gui-app:mouse-coordinates gui-app:*lisp-app*)))
+      (is (gui-app:current-motion-window-p gui-app:*lisp-app* win))
 
-    (gui-app:mouse-button-pressed 1)
-    (is (= 1 (gui-app:mouse-button gui-app:*lisp-app*)))
-    (gui-app:mouse-button-released 1)
-    (is (= 0 (gui-app:mouse-button gui-app:*lisp-app*)))
+      (gui-app:mouse-button-pressed 1)
+      (is (= 1 (gui-app:mouse-button gui-app:*lisp-app*)))
+      (gui-app:mouse-button-released 1)
+      (is (= 0 (gui-app:mouse-button gui-app:*lisp-app*)))
 
-    (gui-app:mouse-motion-leave)
-    (is (null (gui-app:mouse-coordinates gui-app:*lisp-app*)))
+      (gui-app:mouse-motion-leave)
+      (is (null (gui-app:mouse-coordinates gui-app:*lisp-app*)))
 
-    (gui-app:window-remove gui-app:*lisp-app* :sim-win)
-    (is (null (gui-app:window-get gui-app:*lisp-app* :sim-win)))))
+      (gui-app:window-remove gui-app:*lisp-app* :sim-win)
+      (is (null (gui-app:window-get gui-app:*lisp-app* :sim-win))))))
 
 ;;; ========================= gui-app mouse buttons ============================
 ;;; The app tracks the SET of buttons currently held, most recent first.
 ;;; MOUSE-BUTTON is the legacy numeric view: the sum of the held buttons.
-(defmacro with-fresh-app (&body body)
-  `(let ((gui-app:*lisp-app* (gui-app:make-lisp-app nil)))
-     ,@body))
 
 (defun held-buttons ()
   "Held buttons in ascending order, so tests do not depend on press order."
@@ -179,42 +193,42 @@ SECONDS. SBCL only."
 ;;; ========================= gui-window-gtk focus =============================
 (test focus-leave-clears-held-buttons-and-focus
   "Losing focus drops held buttons and the focused window, then notifies the client."
-  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
-         (win (make-instance 'gui-window:lisp-window))
-         (received nil)
-         (buttons-seen-by-client :not-called)
-         (gui-events:*client-fn-process-event*
-           (lambda (w event args)
-             (setf received (list w event args)
-                   buttons-seen-by-client
-                   (gui-app:mouse-buttons gui-app:*lisp-app*)))))
-    (gui-window-gtk:window-creation-from-simulation :focus-win win)
-    (is-true (gui-app:current-focus-window gui-app:*lisp-app* win))
-    (gui-app:mouse-button-pressed 1)
-    (gui-app:mouse-button-pressed 2)
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window))
+          (received nil)
+          (buttons-seen-by-client :not-called))
+      (let ((gui-events:*client-fn-process-event*
+              (lambda (w event args)
+                (setf received (list w event args)
+                      buttons-seen-by-client
+                      (gui-app:mouse-buttons gui-app:*lisp-app*)))))
+        (gui-window-gtk:window-creation-from-simulation :focus-win win)
+        (is-true (gui-app:current-focus-window gui-app:*lisp-app* win))
+        (gui-app:mouse-button-pressed 1)
+        (gui-app:mouse-button-pressed 2)
 
-    (gui-window-gtk::window-focus-left win)
+        (gui-window-gtk::window-focus-left win)
 
-    (is (null (gui-app:mouse-buttons gui-app:*lisp-app*)))
-    (is (= 0 (gui-app:mouse-button gui-app:*lisp-app*)))
-    (is (null (gui-app:current-focus gui-app:*lisp-app*)))
-    (is-false (gui-app:current-focus-window gui-app:*lisp-app* win))
-    ;; the client is told, and already sees the cleared state
-    (is (equal (list win :focus-leave nil) received))
-    (is (null buttons-seen-by-client))))
+        (is (null (gui-app:mouse-buttons gui-app:*lisp-app*)))
+        (is (= 0 (gui-app:mouse-button gui-app:*lisp-app*)))
+        (is (null (gui-app:current-focus gui-app:*lisp-app*)))
+        (is-false (gui-app:current-focus-window gui-app:*lisp-app* win))
+        ;; the client is told, and already sees the cleared state
+        (is (equal (list win :focus-leave nil) received))
+        (is (null buttons-seen-by-client))))))
 
 (test focus-leave-without-held-buttons-is-harmless
   "Losing focus with nothing held still notifies the client and leaves no buttons."
-  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
-         (win (make-instance 'gui-window:lisp-window))
-         (received nil)
-         (gui-events:*client-fn-process-event*
-           (lambda (w event args)
-             (setf received (list w event args)))))
-    (gui-window-gtk:window-creation-from-simulation :focus-win win)
-    (gui-window-gtk::window-focus-left win)
-    (is (null (gui-app:mouse-buttons gui-app:*lisp-app*)))
-    (is (equal (list win :focus-leave nil) received))))
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window))
+          (received nil))
+      (let ((gui-events:*client-fn-process-event*
+              (lambda (w event args)
+                (setf received (list w event args)))))
+        (gui-window-gtk:window-creation-from-simulation :focus-win win)
+        (gui-window-gtk::window-focus-left win)
+        (is (null (gui-app:mouse-buttons gui-app:*lisp-app*)))
+        (is (equal (list win :focus-leave nil) received))))))
 
 ;;; ========================= gui-events =======================================
 (test gui-events-dispatches-to-client-hook
@@ -235,20 +249,20 @@ SECONDS. SBCL only."
 ;;; ========================= gui-drawing ======================================
 (test simulate-draw-func-binds-cairo-context
   "Verify simulate-draw-func creates an active Cairo context and invokes draw hook."
-  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
-         (win (make-instance 'gui-window:lisp-window))
-         (drawn-win nil)
-         (had-context nil)
-         (gui-drawing:*client-fn-draw-objects*
-           (lambda (w)
-             (setf drawn-win w
-                   had-context (not (null cairo:*context*)))
-             (gui-color:set-rgba "blue"))))
-    (gui-window-gtk:window-creation-from-simulation :draw-win win)
-    (gui-window:window-resize 200 100 win)
-    (gui-window:redraw-canvas win)
-    (is (eq win drawn-win))
-    (is-true had-context)))
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window))
+          (drawn-win nil)
+          (had-context nil))
+      (let ((gui-drawing:*client-fn-draw-objects*
+              (lambda (w)
+                (setf drawn-win w
+                      had-context (not (null cairo:*context*)))
+                (gui-color:set-rgba "blue"))))
+        (gui-window-gtk:window-creation-from-simulation :draw-win win)
+        (gui-window:window-resize 200 100 win)
+        (gui-window:redraw-canvas win)
+        (is (eq win drawn-win))
+        (is-true had-context)))))
 
 ;;; ========================= hardening guards =================================
 (test string-in-width-checks-argument-types
@@ -261,50 +275,50 @@ SECONDS. SBCL only."
 
 (test window-remove-clears-focus-and-motion-when-active
   "Removing the focused or motion window clears those slots on LISP-APP."
-  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
-         (win1 (make-instance 'gui-window:lisp-window))
-         (win2 (make-instance 'gui-window:lisp-window)))
-    (gui-window-gtk:window-creation-from-simulation :win-1 win1)
-    (gui-window-gtk:window-creation-from-simulation :win-2 win2)
+  (with-fresh-app
+    (let ((win1 (make-instance 'gui-window:lisp-window))
+          (win2 (make-instance 'gui-window:lisp-window)))
+      (gui-window-gtk:window-creation-from-simulation :win-1 win1)
+      (gui-window-gtk:window-creation-from-simulation :win-2 win2)
 
-    (setf (gui-app:current-focus gui-app:*lisp-app*) win1)
-    (gui-app:mouse-motion-enter win1 15 25)
-    (is-true (gui-app:current-focus-window gui-app:*lisp-app* win1))
-    (is-true (gui-app:current-motion-window-p gui-app:*lisp-app* win1))
+      (setf (gui-app:current-focus gui-app:*lisp-app*) win1)
+      (gui-app:mouse-motion-enter win1 15 25)
+      (is-true (gui-app:current-focus-window gui-app:*lisp-app* win1))
+      (is-true (gui-app:current-motion-window-p gui-app:*lisp-app* win1))
 
-    (is-true (gui-app:window-remove gui-app:*lisp-app* win1))
-    (is (null (gui-app:current-focus gui-app:*lisp-app*)))
-    (is (null (gui-app:current-motion gui-app:*lisp-app*)))
-    (is-false (gui-app:current-focus-window gui-app:*lisp-app* win1))
-    (is-false (gui-app:current-motion-window-p gui-app:*lisp-app* win1))
-    (is (null (gui-app:window-get gui-app:*lisp-app* :win-1)))
-    (is (eq win2 (gui-app:window-get gui-app:*lisp-app* :win-2)))))
+      (is-true (gui-app:window-remove gui-app:*lisp-app* win1))
+      (is (null (gui-app:current-focus gui-app:*lisp-app*)))
+      (is (null (gui-app:current-motion gui-app:*lisp-app*)))
+      (is-false (gui-app:current-focus-window gui-app:*lisp-app* win1))
+      (is-false (gui-app:current-motion-window-p gui-app:*lisp-app* win1))
+      (is (null (gui-app:window-get gui-app:*lisp-app* :win-1)))
+      (is (eq win2 (gui-app:window-get gui-app:*lisp-app* :win-2))))))
 
 (test window-remove-accepts-lisp-window-and-handles-missing-key
   "WINDOW-REMOVE accepts a LISP-WINDOW instance and warns/returns NIL on unknown keys."
-  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
-         (win (make-instance 'gui-window:lisp-window)))
-    (gui-window-gtk:window-creation-from-simulation :temp-win win)
-    (is-true (gui-app:window-remove gui-app:*lisp-app* win))
-    (is (null (gui-app:window-get gui-app:*lisp-app* :temp-win)))
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window)))
+      (gui-window-gtk:window-creation-from-simulation :temp-win win)
+      (is-true (gui-app:window-remove gui-app:*lisp-app* win))
+      (is (null (gui-app:window-get gui-app:*lisp-app* :temp-win)))
 
-    (handler-bind ((warning #'muffle-warning))
-      (is (null (gui-app:window-remove gui-app:*lisp-app* :nonexistent-win))))))
+      (handler-bind ((warning #'muffle-warning))
+        (is (null (gui-app:window-remove gui-app:*lisp-app* :nonexistent-win)))))))
 
 (test redraw-canvas-errors-on-unregistered-simulated-window
   "REDRAW-CANVAS signals an error if no simulated window matches the keyword key."
-  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
-         (win (make-instance 'gui-window:lisp-window :gir-window :missing-sim-win)))
-    (signals error (gui-window:redraw-canvas win))))
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window :gir-window :missing-sim-win)))
+      (signals error (gui-window:redraw-canvas win)))))
 
 (test simulate-draw-func-requires-draw-hook-and-valid-window
   "SIMULATE-DRAW-FUNC checks window type and *CLIENT-FN-DRAW-OBJECTS*."
-  (let* ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
-         (win (make-instance 'gui-window:lisp-window))
-         (gui-drawing:*client-fn-draw-objects* nil))
-    (gui-window-gtk:window-creation-from-simulation :hook-win win)
-    (signals type-error (gui-drawing:simulate-draw-func :not-a-lisp-window))
-    (signals error (gui-drawing:simulate-draw-func win))))
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window))
+          (gui-drawing:*client-fn-draw-objects* nil))
+      (gui-window-gtk:window-creation-from-simulation :hook-win win)
+      (signals type-error (gui-drawing:simulate-draw-func :not-a-lisp-window))
+      (signals error (gui-drawing:simulate-draw-func win)))))
 
 ;;; ========================= boxes ============================================
 (test boxes-layout-and-hit-testing
@@ -334,18 +348,6 @@ SECONDS. SBCL only."
 ;;; Cairo calls instead of hardcoding pixel values.
 (defparameter *sample-text* "abcdefghijkl"
   "Letters only: spaces have no ink width, so prefixes of this text strictly widen.")
-
-(defmacro with-cairo-context (&body body)
-  "Run BODY with a live Cairo context on a small image surface, no window needed."
-  (let ((surface (gensym "SURFACE"))
-        (context (gensym "CONTEXT")))
-    `(let* ((,surface (cairo:create-image-surface :argb32 200 100))
-            (,context (cairo:create-context ,surface))
-            (cairo:*context* ,context))
-       (unwind-protect
-            (progn ,@body)
-         (cairo:destroy ,context)
-         (cairo:destroy ,surface)))))
 
 (defun measured-extents (text)
   "Ink size of TEXT in the font STRING-IN-WIDTH uses, as (width . height)."
