@@ -136,3 +136,44 @@ SBCL:
   (ql:quickload :clops-gui/tests)
   (clops-gui-tests:run-the-tests)
 #+end_src
+
+** Project structure
+- =clops-gui.asd=: ASDF system definitions for =:clops-gui= and =:clops-gui/tests=.
+- =src/=: Package definitions (=packages.lisp=), macros (=bigos-macros.lisp=),
+  layout/rendering nodes (=boxes.lisp=), app/window/event/menu/color/drawing
+  modules (=gui-app.lisp=, =gui-window.lisp=, =gui-window-gtk.lisp=,
+  =gui-events.lisp=, =gui-menu.lisp=, =gui-color.lisp=, =gui-drawing.lisp=).
+- =examples/=: Standalone scripts (=counter.lisp=, =moving-boxes.lisp=) with
+  interactive =(main)= and simulated =(experimental-run)= entry points.
+- =tests/=: FiveAM headless test suite (=clops-gui-tests.lisp=) and batch
+  runner (=terminal-test-loader.lisp=).
+
+** Architecture overview
+- *App & window state*: =gui-app:*lisp-app*= holds registered windows, focus/motion
+  state, mouse coordinates, and held mouse buttons. Each =gui-window:lisp-window=
+  wraps either a live GTK4 window/canvas or a simulated keyword key.
+- *Events*: =gui-events= provides =de-*= dispatch helpers that route events
+  through =*client-fn-process-event*=.
+- *Drawing & simulation*: =gui-drawing= binds =cairo:*context*= and calls
+  =*client-fn-draw-objects*=. =simulate-draw-func= renders onto an offscreen
+  Cairo image surface (optionally writing a PNG) without starting GTK.
+
+** Layout & text nodes (=boxes=)
+- Directional containers (=node-right=, =node-left=, =node-down=, =node-up=)
+  arrange children and resize when =add-children= runs =grow=.
+- =boxes:mouse-over-p= uses =boxes:*model*= mouse position and absolute
+  coordinates to pick the deepest hovered box.
+- For =node-text= with =:wrap 'wrap=, call =(boxes:update-wrapped-height node)=
+  so the box height matches the wrapped line count.
+
+** Troubleshooting
+- *Macro changes in tests or macros*: If a macro signature or ordering changes,
+  force a clean reload/recompile so stale =.fasl= files do not cause compiler
+  or undefined-function errors.
+- *Loading examples*: Loading =examples/counter.lisp= or
+  =examples/moving-boxes.lisp= defines functions and classes without auto-starting
+  the GTK loop; call =(main)= for interactive mode or =(experimental-run)= to
+  exercise simulated events.
+```[cite: 12]
+
+Would you like to run the test suite to verify everything together or review any remaining files?
