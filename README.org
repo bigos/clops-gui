@@ -1,31 +1,23 @@
 * Clops-Gui
 
-A system that uses cl-gtk4 and allows other apps to use its GUI capabilities for
-drawing canvas, menu and events. Quite limited subset of Gtk4 capabilities has
-been implemented, but it may be enough for simple 2D graphics or games.
+A Common Lisp system built on =cl-gtk4= and =cl-cairo2= that provides a
+window, menu, event dispatch, and a simple =boxes= layout/rendering layer for
+2D graphics and small games.
 
-So far it can only do multiple windows that contain only one widget, that is
-DrawingArea. The examples folder will contain examples of using the system.
-
-There is a limitation https://github.com/bohonghuang/cl-gtk4/issues/58 of what
-the underlying library can do, so you may have to implement your own widget
-system similar to those in Smalltalk systems.
-
-Perhaps it would be possible to have a declarative way to define other widgets
-than DrawingArea, in similar manner to function ~menu-bar-menu~ is used for menu,
-but that is not my priority.
+Currently, windows host a single =DrawingArea= canvas alongside an optional
+application menu bar. Custom UI elements and layout trees are built using the
+=boxes= system.
 
 ** Example application
 https://github.com/bigos/basic-editor
 
 ** What to do if some Gtk4 bindings are missing
-Occasionally, I run into problems where some binding are missing.
+Occasionally, a specific Gtk4 or GObject method or property is not wrapped
+directly in =cl-gtk4=.
 
-For example in file: ./src/gui-window-gtk.lisp, in function: present-file-save-
-dialog, I did not have the ability to set the needed properties.
-
-I had to fall back to cl-gobject-introspection (gir). The documentation for
-it is on those pages:
+For example, in =src/gui-window-gtk.lisp=, file dialogs set properties and
+connect async callbacks using =cl-gobject-introspection= (=gir=). Helpful
+references:
 
 https://gnome.pages.gitlab.gnome.org/gobject-introspection/girepository/
 
@@ -38,70 +30,66 @@ https://github.com/bohonghuang/cl-gobject-introspection-wrapper
 ** Usage
 
 *** moving-boxes
+Load the example file and call =(moving-boxes:main)= (or =(moving-boxes:experimental-run)=
+for a headless simulation):
 
-To run a simple key operated resizing evaluate:
 #+begin_src lisp
-  (load "~/Programming/Lisp/clops-gui/examples/moving-boxes.lisp")
+  (load "examples/moving-boxes.lisp")
+  (moving-boxes:main)
 #+end_src
 
-Key press operations can be found at:
-file:~/Programming/Lisp/clops-gui/examples/moving-boxes.lisp::214
+Key bindings in =(defmethod move-b1 ((model boxes:model) direction))=:
+
 #+begin_src lisp
-(defmethod move-b1 ((model model) direction)
-  (cond ((equal direction "Left")
-         (setf (bbx model) (- (bbx model) 5)))
-        ((equal direction "Right")
-         (setf (bbx model) (+ (bbx model) 5)))
-
-        ((equal direction "q")
-         (setf (grw model) (- (grw model) 5)))
-        ((equal direction "w")
-         (setf (grw model) (+ (grw model) 5)))
-
-        ((equal direction "b")
-         (setf (grh model) (- (grh model) 5)))
-        ((equal direction "h")
-         (setf (grh model) (+ (grh model) 5)))
-
-        ((equal direction "a")
-         (setf (tbw model) (- (tbw model) 5)))
-        ((equal direction "s")
-         (setf (tbw model) (+ (tbw model) 5)))
-
-        (T
-         (warn "un-handled key"))))
+  (defmethod move-b1 ((model boxes:model) direction)
+    (cond ((equal direction "Left")
+           (decf (boxes:bbx model) 5))
+          ((equal direction "Right")
+           (incf (boxes:bbx model) 5))
+          ((equal direction "q")
+           (decf (boxes:grw model) 5))
+          ((equal direction "w")
+           (incf (grw model) 5))
+          ((equal direction "b")
+           (decf (boxes:grh model) 5))
+          ((equal direction "h")
+           (incf (boxes:grh model) 5))
+          ((equal direction "a")
+           (decf (boxes:tbw model) 5))
+          ((equal direction "s")
+           (incf (boxes:tbw model) 5))
+          (t
+           (warn "un-handled key ~S" direction))))
 #+end_src
 
 *** counter
-To run a simple counter evaluate:
+Load the counter example and call =(counter:main)= (or =(counter:experimental-run)=):
+
 #+begin_src lisp
-  (load "~/Programming/Lisp/clops-gui/examples/counter.lisp")
+  (load "examples/counter.lisp")
+  (counter:main)
 #+end_src
 
-The counter responds to mouse clicks.
+The counter responds to mouse clicks on the Plus and Minus boxes.
 
 ** Installation
 
-You need SBCL, quicklisp and ultralisp. Please follow the relevant instructions.
-
-also install development libraries
+You need SBCL, Quicklisp, and Ultralisp. Install the GTK4 development headers
+on Debian/Ubuntu:
 
 #+begin_example
 sudo apt install libgtk-4-dev
 #+end_example
 
-** coding conventions
+** Coding conventions
 
-discussion about prepending functions with %
-https://www.reddit.com/r/Common_Lisp/comments/jgj9lu/naming_conventions/
+- Prefix internal/low-level helper functions with =%= (see Practical Common Lisp
+  and Common Lisp naming discussions):
+  https://gigamonkeys.com/book/syntax-and-semantics
+  https://www.reddit.com/r/Common_Lisp/comments/jgj9lu/naming_conventions/
+- Prefer lowercase =t= and =nil=.
 
-And some programmers will name particularly low-level functions with names that start with % or even %%.
-https://gigamonkeys.com/book/syntax-and-semantics
-
-*** links
-http://www.mohamedelafrit.com/education/ENSEIRB/lisp/standards.pdf
-
-https://ccrma.stanford.edu/CCRMA/Courses/AlgoComp/cm/doc/contrib/lispstyle.html
+*** Style links
 https://lisp-lang.org/style-guide/
 
 https://github.com/bbatsov/emacs-lisp-style-guide
@@ -110,76 +98,41 @@ https://www.cliki.net/naming+conventions
 
 https://softwareengineering.stackexchange.com/questions/363084/use-labels-or-nested-flet
 
-*** linting
- not so good, rather disappointing
-
+*** Linting
 #+begin_example
 CL-USER> (ql:quickload :sblint)
-CL-USER> (sblint:run-lint-directory "~/Programming/Lisp/clops-gui/")
+CL-USER> (sblint:run-lint-directory ".")
 #+end_example
 
-** Interesting Gtk doc
+** Interesting Gtk4 docs
 
 *** Drawing model
 https://docs.gtk.org/gtk4/drawing-model.html
 
-**** event
-Some events, like mouse motion are compressed so that only a single mouse motion event per clock cycle
+**** Event
+Some events, such as mouse motion, can be compressed by GTK.
 
-**** update
-running animation
+**** Update
+Running animation state updates.
 
-**** layout
-geometry changes, sizes and positions
+**** Layout
+Geometry changes, sizes, and positions.
 
-**** paint
-redrawing what needs redrawing
+**** Paint
+Redrawing canvas regions.
 
-*** file requester
-Because of horrible documentation in Gtk4 I will need to implement my own file
-requester, possibly being inspired by Emacs
-
-** Great ideas
-https://lisp-journey.gitlab.io/resources/
-
-*** Archy
-https://en.wikipedia.org/wiki/Archy_(software)
-
-#+begin_quote
-Archy has been compared as similar to the Emacs text editor, although its design
-begins from a clean slate.
-#+end_quote
-
-** source registry config
-file:~/.config/common-lisp/source-registry.conf.d/
+** Source registry config
+In =~/.config/common-lisp/source-registry.conf.d/=:
 
 #+begin_src lisp
-(:tree #P"/home/jacek/Programming/Lisp/")
+  (:tree #P"~/Programming/Lisp/")
 #+end_src
 
-** notes
-
-*** moving to app
-file:~/Programming/Lisp/lispy-experiments/window-canvas/src/window-canvas.lisp::1
-
-
-file:~/Programming/Lisp/clops-gui/examples/example.lisp::1
-
-*** remove gui-box from gui-window
-[[file:src/gui-window.lisp::(defmethod add-child]] and the method below need to be
-somehow moved to gui-box
-
-*** inspiration
-file:~/Programming/Lisp/lispy-experiments/window-canvas-boxes/notes.org::1
-
-*** testing example
-file:~/Programming/Lisp/clos-sweeper/tests/
-[[file:~/Programming/Lisp/clos-sweeper/clos-sweeper.asd::(asdf:defsystem #:clos-sweeper/tests]]
-
-*** testing
-file:~/Programming/Lisp/clops-gui/tests/terminal-test-loader.lisp::1
+** Testing
+Run the headless test suite via =tests/terminal-test-loader.lisp= or directly in
+SBCL:
 
 #+begin_src lisp
-(ql:quickload :clops-gui/tests)
-(asdf:test-system :clops-gui/tests)
+  (ql:quickload :clops-gui/tests)
+  (clops-gui-tests:run-the-tests)
 #+end_src
