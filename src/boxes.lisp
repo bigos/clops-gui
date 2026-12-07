@@ -64,6 +64,17 @@
    (tbw)
    (mouse-position)))
 
+;;; ========================== font defaults ===================================
+(defparameter *default-font-face* "Ubuntu Mono")
+(defparameter *default-font-size* 20)
+(defparameter *default-line-height* 20)
+
+(defun apply-default-text-font (&optional (face *default-font-face*)
+                                          (size *default-font-size*))
+  "Configure the current Cairo context with the default text font face and size."
+  (cairo:select-font-face face :normal :normal)
+  (cairo:set-font-size size))
+
 ;;; ========================== constructors ====================================
 (defun make-model ()
   (make-instance 'model
@@ -182,8 +193,7 @@
   (values \"\" 0 nil); callers default a NIL height."
   (check-type str string)
   (check-type box-width real)
-  (cairo:select-font-face "Ubuntu Mono" :normal :normal)
-  (cairo:set-font-size 20)
+  (apply-default-text-font)
   (if (zerop (length str))
       (values "" 0 nil)
       (flet ((extents (text)
@@ -224,7 +234,7 @@
       (string-in-width (text node) (width node))
     (declare (ignore width))
     (when (null height)
-      (setf height 20))
+      (setf height *default-line-height*))
     (progn
       (cairo:move-to (x (coordinates-absolute node))
                      (+ height (y (coordinates-absolute node))))
@@ -252,7 +262,7 @@ using the current Cairo font configuration. Does not mutate any node."
   (multiple-value-bind (sample line-width raw-height)
       (string-in-width text box-width)
     (declare (ignore line-width))
-    (let* ((line-height (or raw-height 20))
+    (let* ((line-height (or raw-height *default-line-height*))
            (lines (split-text-into-lines text (max 1 (length sample))))
            (total-height (* (+ line-height 2) (length lines))))
       (values lines line-height total-height))))
@@ -284,8 +294,7 @@ using the current Cairo font configuration. Does not mutate any node."
 
 (defmethod render ((node node-text))
   ;; text
-  (cairo:select-font-face "Ubuntu Mono" :normal :normal)
-  (cairo:set-font-size 20)
+  (apply-default-text-font)
 
   (case (wrap node)
     (truncate
