@@ -11,7 +11,8 @@
     :type (or gir::object-instance null))
    (windows :std (make-hash-table))
    (current-motion)
-   (current-focus)    ; it is not reliable for the last created window
+   (current-focus    ; it is not reliable for the last created window
+    )
    (mouse-coordinates)
    (mouse-buttons
     :documentation "List of the mouse buttons currently held, most recently pressed first. Each button appears at most once.")))
