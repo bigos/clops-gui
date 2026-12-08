@@ -4,7 +4,7 @@
 
 ;; (load "~/Programming/Lisp/clops-gui/examples/counter.lisp")
 
-(ql:quickload :clops-gui :silent t)
+(ql:quickload :clops-gui :silent nil)
 
 (defpackage #:counter
   (:use #:cl)
