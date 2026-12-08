@@ -4,7 +4,7 @@
 
 ;; (load "~/Programming/Lisp/clops-gui/examples/counter.lisp")
 
-(ql:quickload :clops-gui :silent nil)
+(ql:quickload :clops-gui :silent t)
 
 (defpackage #:counter
   (:use #:cl)
@@ -48,6 +48,17 @@
   (setf (counter-value state) value))
 
 ;;; === draw window ============================================================
+(defparameter *btn-minus* '(:x 140 :y 195 :w 80 :h 42 :label "-"))
+(defparameter *btn-plus*  '(:x 260 :y 195 :w 80 :h 42 :label "+"))
+
+(defun point-in-rect-p (px py rect)
+  (let ((x (getf rect :x))
+        (y (getf rect :y))
+        (w (getf rect :w))
+        (h (getf rect :h)))
+    (and (<= x px (+ x w))
+         (<= y py (+ y h)))))
+
 (defun draw-centered-label (str x y font-size &optional (color "black"))
   (gui-color:set-rgba color)
   (cairo:select-font-face "Ubuntu Mono" :normal :normal)
@@ -57,6 +68,21 @@
     (declare (ignore xb yb text-height))
     (cairo:move-to (- x (/ text-width 2.0)) y)
     (cairo:show-text str)))
+
+(defun draw-button (rect)
+  (let ((x (getf rect :x))
+        (y (getf rect :y))
+        (w (getf rect :w))
+        (h (getf rect :h))
+        (label (getf rect :label)))
+    (gui-color:set-rgba "#e0e0e0")
+    (cairo:rectangle x y w h)
+    (cairo:fill-path)
+    (gui-color:set-rgba "#666666")
+    (cairo:set-line-width 1.5)
+    (cairo:rectangle x y w h)
+    (cairo:stroke)
+    (draw-centered-label label (+ x (/ w 2.0)) (+ y 28.0) 22 "black")))
 
 (defmethod draw-window ((window boxes-window))
   (let* ((w (or (width window)
@@ -71,14 +97,17 @@
 
     (draw-centered-label (format nil "~D" val)
                          (/ w 2.0)
-                         (* h 0.45)
+                         (* h 0.42)
                          64
                          "black")
 
-    (draw-centered-label "[+] / [Up] / [Right]: +1   |   [-] / [Down] / [Left]: -1   |   [r]: reset"
+    (draw-button *btn-minus*)
+    (draw-button *btn-plus*)
+
+    (draw-centered-label "[Up/Right]: +1  |  [Down/Left]: -1  |  [r]: Reset"
                          (/ w 2.0)
-                         (* h 0.62)
-                         14
+                         (* h 0.85)
+                         12
                          "#444444")))
 
 ;;; === events =================================================================
@@ -110,13 +139,13 @@
      (gui-app:mouse-buttons-clear)
      (gui-events:de-focus-leave lisp-window))
     (:pressed
-     (destructuring-bind ((button _x _y)) args
-       (declare (ignore _x _y))
+     (destructuring-bind ((button x y)) args
        (gui-app:mouse-button-pressed button)
-       (when *counter*
-         (case button
-           (1 (increment-counter *counter*))
-           (3 (decrement-counter *counter*))))))
+       (when (and *counter* (= button 1))
+         (cond ((point-in-rect-p x y *btn-plus*)
+                (increment-counter *counter*))
+               ((point-in-rect-p x y *btn-minus*)
+                (decrement-counter *counter*))))))
     (:released
      (destructuring-bind ((button _x _y)) args
        (declare (ignore _x _y))
