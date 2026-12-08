@@ -20,8 +20,9 @@
 
 (defun %menu-item-p (item)
   (and (typep item 'gir::object-instance)
-       (let ((name (%gir-object-name item)))
-         (and name (string-equal "MenuItem" name)))))
+       (let ((klass (gir:gir-class-of item)))
+         (or (eq klass (gir:nget gio:*ns* "MenuItem"))
+             (equalp klass (gir:nget gio:*ns* "MenuItem"))))))
 
 (defun prepare-radio-action (lisp-window app action-name default)
   (let ((action
