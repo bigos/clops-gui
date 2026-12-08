@@ -6,9 +6,10 @@
 (in-package #:gui-menu)
 
 (defun %menu-item-p (item)
-  (and (typep item 'gir::object-instance)
-       (string-equal "MenuItem"
-                     (gir::name-of (gir:gir-class-of item)))))
+  (when (typep item 'gir::object-instance)
+    (let ((name (when (compute-applicable-methods #'gir:name-of (list item))
+                  (gir:name-of item))))
+      (and name (string-equal "MenuItem" name)))))
 
 (defun prepare-radio-action (lisp-window app action-name default)
   (let ((action
