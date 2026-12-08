@@ -5,11 +5,23 @@
 
 (in-package #:gui-menu)
 
+(defun %gir-object-name (obj)
+  (let ((klass (when (find-symbol "GIR-CLASS-OF" :gir)
+                 (funcall (find-symbol "GIR-CLASS-OF" :gir) obj))))
+    (dolist (target (remove nil (list klass obj)))
+      (dolist (sym-name '("INFO-NAME" "NAME-OF"))
+        (let ((sym (find-symbol sym-name :gir)))
+          (when (and sym
+                     (fboundp sym)
+                     (compute-applicable-methods (symbol-function sym) (list target)))
+            (let ((val (funcall (symbol-function sym) target)))
+              (when (stringp val)
+                (return-from %gir-object-name val)))))))))
+
 (defun %menu-item-p (item)
-  (when (typep item 'gir::object-instance)
-    (let ((name (when (compute-applicable-methods #'gir:name-of (list item))
-                  (gir:name-of item))))
-      (and name (string-equal "MenuItem" name)))))
+  (and (typep item 'gir::object-instance)
+       (let ((name (%gir-object-name item)))
+         (and name (string-equal "MenuItem" name)))))
 
 (defun prepare-radio-action (lisp-window app action-name default)
   (let ((action
