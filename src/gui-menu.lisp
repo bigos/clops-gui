@@ -8,16 +8,17 @@
 (defun %menu-item-p (item)
   "True when ITEM is a GIO MenuItem.
 
-  Identifies by the TYPE-OF symbol name rather than by GIR introspection
-  metadata: TYPE-OF on a GObject instance returns the registered Lisp class,
-  whose name follows the GObject type name (\"MenuItem\" -> MENU-ITEM). This is
-  stable across cl-gobject-introspection versions, unlike EQ/EQUALP on
-  GIR:NGET results (which return fresh wrappers each call) or GIR:INFO-NAME
-  (which is not exported in some versions)."
+  Compares the underlying C pointer of the GIR class of ITEM to the C pointer
+  of the GIO MenuItem class. This avoids unreliable EQ/EQUALP comparisons on
+  freshly wrapped GIR objects and does not depend on GIR:INFO-NAME, which is
+  not exported in some versions of cl-gobject-introspection."
   (and (typep item 'gir::object-instance)
-       (let ((tn (type-of item)))
-         (and (symbolp tn)
-              (string= "MENU-ITEM" (symbol-name tn))))))
+       (let ((item-class (ignore-errors (gir:gir-class-of item)))
+             (menu-item-class (ignore-errors (gir:nget gio:*ns* "MenuItem"))))
+         (and item-class
+              menu-item-class
+              (eql (cffi:pointer-address (gir::this-of item-class))
+                   (cffi:pointer-address (gir::this-of menu-item-class)))))))
 
 (defun prepare-radio-action (lisp-window app action-name default)
   (let ((action
@@ -39,7 +40,6 @@
 
 (defun prepare-item-radio (lisp-window app menu label action-name string)
   (declare (ignore lisp-window app))
-  (format t "preparing radio item ~S~%" (list label action-name string))
   (let ((item (gio:make-menu-item :model menu
                                   :label label
                                   :detailed-action (format nil "app.~A" action-name))))
