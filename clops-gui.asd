@@ -9,8 +9,7 @@
   :serial T
   :components ((:module "src"
                 :components
-                ((:file "packages")
-                 (:file "bigos-macros")
+                ((:file "bigos-macros")
                  (:file "gui-color")
                  (:file "gui-app")        ; Moved up to break the cycle
                  (:file "gui-window")     ; Moved up

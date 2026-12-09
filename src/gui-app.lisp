@@ -115,8 +115,7 @@
       (gethash key (windows app)))))
 
 (defun %window-assert (window)
-  (assert (or (typep window 'gui-window:lisp-window)
-              (typep window 'gir::object-instance)
+  (assert (or (typep window 'gir::object-instance)
               (typep window 'sb-sys:system-area-pointer)
               (typep window 'symbol))
           (window)
@@ -137,7 +136,7 @@
           nil))))
 
 ;;; ======================== window mouse handling =============================
-(defmethod mouse-motion-enter ((window gui-window:lisp-window) x y)
+(defmethod mouse-motion-enter ((window t) x y)
   (let ((app (%require-app)))
     (setf (mouse-coordinates app) (cons x y)
           (current-motion app) window)))
