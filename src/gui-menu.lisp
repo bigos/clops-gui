@@ -6,19 +6,8 @@
 (in-package #:gui-menu)
 
 (defun %menu-item-p (item)
-  "True when ITEM is a GIO MenuItem.
-
-  Compares the underlying C pointer of the GIR class of ITEM to the C pointer
-  of the GIO MenuItem class. This avoids unreliable EQ/EQUALP comparisons on
-  freshly wrapped GIR objects and does not depend on GIR:INFO-NAME, which is
-  not exported in some versions of cl-gobject-introspection."
-  (and (typep item 'gir::object-instance)
-       (let ((item-class (ignore-errors (gir:gir-class-of item)))
-             (menu-item-class (ignore-errors (gir:nget gio:*ns* "MenuItem"))))
-         (and item-class
-              menu-item-class
-              (eql (cffi:pointer-address (gir::this-of item-class))
-                   (cffi:pointer-address (gir::this-of menu-item-class)))))))
+  "True when ITEM is a GIO MenuItem."
+  (typep item 'gio:menu-item))
 
 (defun prepare-radio-action (lisp-window app action-name default)
   (let ((action
