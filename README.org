@@ -29,39 +29,6 @@ https://github.com/bohonghuang/cl-gobject-introspection-wrapper
 
 ** Usage
 
-*** moving-boxes
-Load the example file and call =(moving-boxes:main)= (or =(moving-boxes:experimental-run)=
-for a headless simulation):
-
-#+begin_src lisp
-  (load "examples/moving-boxes.lisp")
-  (moving-boxes:main)
-#+end_src
-
-Key bindings in =(defmethod move-b1 ((model boxes:model) direction))=:
-
-#+begin_src lisp
-  (defmethod move-b1 ((model boxes:model) direction)
-    (cond ((equal direction "Left")
-           (decf (boxes:bbx model) 5))
-          ((equal direction "Right")
-           (incf (boxes:bbx model) 5))
-          ((equal direction "q")
-           (decf (boxes:grw model) 5))
-          ((equal direction "w")
-           (incf (grw model) 5))
-          ((equal direction "b")
-           (decf (boxes:grh model) 5))
-          ((equal direction "h")
-           (incf (boxes:grh model) 5))
-          ((equal direction "a")
-           (decf (boxes:tbw model) 5))
-          ((equal direction "s")
-           (incf (boxes:tbw model) 5))
-          (t
-           (warn "un-handled key ~S" direction))))
-#+end_src
-
 *** counter
 Load the counter example and call =(counter:main)= (or =(counter:experimental-run)=):
 
@@ -143,8 +110,8 @@ SBCL:
   layout/rendering nodes (=boxes.lisp=), app/window/event/menu/color/drawing
   modules (=gui-app.lisp=, =gui-window.lisp=, =gui-window-gtk.lisp=,
   =gui-events.lisp=, =gui-menu.lisp=, =gui-color.lisp=, =gui-drawing.lisp=).
-- =examples/=: Standalone scripts (=counter.lisp=, =moving-boxes.lisp=) with
-  interactive =(main)= and simulated =(experimental-run)= entry points.
+- =examples/=: Standalone script (=counter.lisp=) with interactive =(main)= and
+  simulated =(experimental-run)= entry points.
 - =tests/=: FiveAM headless test suite (=clops-gui-tests.lisp=) and batch
   runner (=terminal-test-loader.lisp=).
 
