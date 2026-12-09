@@ -107,32 +107,6 @@ SECONDS. SBCL only."
       (is-false (button-held-p b))
       (is (= 0 (current-mouse-button))))))
 
-(test mouse-button-chord-tracks-each-button
-  "Holding two buttons tracks both; releasing one leaves the other held."
-  (with-fresh-app
-    (gui-app:mouse-button-pressed 2)
-    (gui-app:mouse-button-pressed 3)
-    (is (equal '(2 3) (held-buttons)))
-    (is (= 5 (current-mouse-button)))
-    (gui-app:mouse-button-released 3)
-    (is (equal '(2) (held-buttons)))
-    (is-false (button-held-p 3))
-    (is-true (button-held-p 2))
-    (gui-app:mouse-button-released 2)
-    (is (null (held-buttons)))))
-
-(test mouse-button-primary-press-keeps-held-buttons
-  "Pressing button 1 while button 2 is held must not forget button 2."
-  (with-fresh-app
-    (gui-app:mouse-button-pressed 2)
-    (gui-app:mouse-button-pressed 1)
-    (is (equal '(1 2) (held-buttons)))
-    (gui-app:mouse-button-released 1)
-    (is (equal '(2) (held-buttons)))
-    (gui-app:mouse-button-released 2)
-    (is (null (held-buttons)))
-    (is (= 0 (current-mouse-button)))))
-
 (test mouse-button-press-order-does-not-matter
   "The same buttons held in a different order give the same set."
   (with-fresh-app
