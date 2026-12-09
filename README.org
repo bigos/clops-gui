@@ -137,7 +137,6 @@ SBCL:
 - *Macro changes in tests or macros*: If a macro signature or ordering changes,
   force a clean reload/recompile so stale =.fasl= files do not cause compiler
   or undefined-function errors.
-- *Loading examples*: Loading =examples/counter.lisp= or
-  =examples/moving-boxes.lisp= defines functions and classes without auto-starting
-  the GTK loop; call =(main)= for interactive mode or =(experimental-run)= to
-  exercise simulated events.
+- *Loading examples*: Loading a file in =examples/= defines functions and
+  classes without auto-starting the GTK loop; call =(main)= for interactive mode
+  or =(experimental-run)= to exercise simulated events.
