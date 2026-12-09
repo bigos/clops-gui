@@ -1,12 +1,10 @@
 (in-package #:clops-gui-tests)
 
-(in-package #:clops-gui-tests)
-
 ;;; The counter example is user-facing sample code, not an ASDF component, so
 ;;; load it here to make its event-handling path available to the end-to-end
 ;;; test below. LOAD (rather than an ASDF component) keeps examples/ decoupled
 ;;; from the test system.
-(eval-when (:load-toplevel :execute)
+(eval-when (:compile-toplevel :load-toplevel :execute)
   (load (asdf:system-relative-pathname :clops-gui "examples/counter.lisp")))
 
 (def-suite clops-gui-suite
