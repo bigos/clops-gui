@@ -127,7 +127,8 @@
     (:timeout
      nil)
     ((:motion :motion-enter)
-     (destructuring-bind ((x y)) args
+     ;; FLAT args: (x y)
+     (destructuring-bind (x y) args
        (gui-app:mouse-motion-enter lisp-window x y)))
     (:motion-leave
      (gui-app:mouse-motion-leave))
@@ -136,10 +137,10 @@
     (:focus-leave
      (when gui-app:*lisp-app*
        (setf (gui-app:current-focus gui-app:*lisp-app*) nil))
-     (gui-app:mouse-buttons-clear)
-     (gui-events:de-focus-leave lisp-window))
+     (gui-app:mouse-buttons-clear))
     (:pressed
-     (destructuring-bind ((button x y)) args
+     ;; FLAT args: (button x y)
+     (destructuring-bind (button x y) args
        (gui-app:mouse-button-pressed button)
        (when (and *counter* (= button 1))
          (cond ((point-in-rect-p x y *btn-plus*)
@@ -147,26 +148,31 @@
                ((point-in-rect-p x y *btn-minus*)
                 (decrement-counter *counter*))))))
     (:released
-     (destructuring-bind ((button _x _y)) args
+     ;; FLAT args: (button x y)
+     (destructuring-bind (button _x _y) args
        (declare (ignore _x _y))
        (gui-app:mouse-button-released button)))
     (:scroll
-     (destructuring-bind ((_dx dy)) args
+     ;; FLAT args: (dx dy)
+     (destructuring-bind (_dx dy) args
        (declare (ignore _dx))
        (when *counter*
          (cond ((> dy 0) (increment-counter *counter*))
                ((< dy 0) (decrement-counter *counter*))))))
     (:resize
-     (destructuring-bind ((new-width new-height)) args
+     ;; FLAT args: (new-width new-height)
+     (destructuring-bind (new-width new-height) args
        (gui-window:window-resize new-width new-height lisp-window)
        (setf (width lisp-window) new-width
              (height lisp-window) new-height)))
     (:key-pressed
-     (destructuring-bind ((_entered key-name _key-code _mods)) args
+     ;; FLAT args: (entered key-name key-code mods)
+     (destructuring-bind (_entered key-name _key-code _mods) args
        (declare (ignore _entered _key-code _mods))
        (handle-counter-key *counter* key-name)))
     (:menu-simple
-     (destructuring-bind ((menu-item)) args
+     ;; FLAT args: (menu-item)  -- note: de-menu-simple passes ONE arg
+     (destructuring-bind (menu-item) args
        (cond ((string= menu-item "reset")
               (when *counter* (reset-counter *counter*)))
              ((string= menu-item "quit")
@@ -218,9 +224,10 @@
 
 (defun experimental-run ()
   (let ((window (experiment-init)))
-    (process-gtk-event window :resize '(400 300))
-    (process-gtk-event window :key-pressed '("" "Up" 111 NIL))
-    (process-gtk-event window :key-pressed '("" "Up" 111 NIL))
-    (process-gtk-event window :key-pressed '("" "Down" 116 NIL))
-    (process-gtk-event window :key-pressed '("r" "r" 27 NIL))
+    ;; FLAT args throughout
+    (process-gtk-event window :resize 400 300)
+    (process-gtk-event window :key-pressed "" "Up" 111 nil)
+    (process-gtk-event window :key-pressed "" "Up" 111 nil)
+    (process-gtk-event window :key-pressed "" "Down" 116 nil)
+    (process-gtk-event window :key-pressed "r" "r" 27 nil)
     (counter-value *counter*)))
