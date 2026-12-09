@@ -252,11 +252,11 @@ SECONDS. SBCL only."
                counter::*counter*                        ,counter)))))
 
 (test counter-experimental-run-returns-zero
-      "End-to-end: two increments, one decrement, one reset -> 0.
+  "End-to-end: two increments, one decrement, one reset -> 0.
   Guards the flat-args contract between GUI-EVENTS and client handlers: any
   list-wrapped DESTRUCTURING-BIND in PROCESS-GTK-EVENT would error here."
-      (with-counter-simulation
-          (is (= 0 (counter:experimental-run)))))
+  (with-counter-simulation
+    (is (= 0 (counter:experimental-run)))))
 
 ;;; ========================= gui-drawing ======================================
 (test simulate-draw-func-binds-cairo-context
@@ -433,10 +433,19 @@ prefix that does."
                                (box-width-admitting *sample-text* 4))
       (is (equal (measured-extents str) (cons width height))))))
 
+;; BUG #4 FIX: empty text now returns a real height (*DEFAULT-LINE-HEIGHT*)
+;; instead of NIL, so the contract "HEIGHT is always usable" is asserted, not
+;; left to each caller's defensive OR.
 (test string-in-width-empty-text-returns-empty-string
-  "Empty text gives an empty string, not NIL, so SHOW-TEXT has something to draw."
+  "Empty text gives an empty string (not NIL, so SHOW-TEXT has something to
+draw), zero width, and a non-NIL height (*DEFAULT-LINE-HEIGHT*) so callers need
+no NIL check."
   (with-cairo-context
-    (is (equal "" (boxes:string-in-width "" 200)))))
+    (multiple-value-bind (str width height)
+        (boxes:string-in-width "" 200)
+      (is (string= "" str))
+      (is (eql 0 width))
+      (is (eql boxes:*default-line-height* height)))))
 
 
 ;;; ========================= boxes text wrapping ==============================

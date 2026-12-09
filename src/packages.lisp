@@ -138,6 +138,7 @@
   (:import-from :defclass-std
                 #:defclass/std)
   (:export
+   #:*default-line-height*
    #:*model*
    #:absolute-coordinates
    #:add-child
