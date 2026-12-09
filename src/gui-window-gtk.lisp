@@ -26,7 +26,7 @@
 
 ;; =========================== dialogs =========================================
 (defun selected-value (selected-file-path) (cons :selected selected-file-path))
-(defun closed-value ()                     (cons :closed nil))
+(defun closed-value ()                     (cons :cancelled nil)) ; <-- CHANGED
 
 (cffi:defcallback %save-func :void ((source-object :pointer)
                                     (res :pointer)
