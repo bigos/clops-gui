@@ -110,9 +110,3 @@
 
 (defmethod mouse-button-held-p ((lisp-app lisp-app) button)
   (and (member button (mouse-buttons lisp-app)) t))
-
-(defmethod mouse-button ((lisp-app lisp-app))
-  "Legacy numeric view of the held buttons: the sum of their numbers, 0 when none
-  are held. The sum cannot tell buttons 1 and 2 held together from button 3 alone,
-  so prefer MOUSE-BUTTONS or MOUSE-BUTTON-HELD-P."
-  (reduce #'+ (mouse-buttons lisp-app)))

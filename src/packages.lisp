@@ -25,7 +25,6 @@
    #:current-motion-window-p
    #:gtk4-app
    #:make-lisp-app
-   #:mouse-button
    #:mouse-button-held-p
    #:mouse-button-pressed
    #:mouse-button-released
