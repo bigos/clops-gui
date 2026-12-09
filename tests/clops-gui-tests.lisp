@@ -158,7 +158,7 @@ SECONDS. SBCL only."
     (gui-app:mouse-buttons-clear)
     (is (null (held-buttons)))))
 
-;;; ========================= gui-window-gtk focus =============================
+;;; ========================= gui-window-gtk focus & input coordination ========
 (test focus-leave-clears-held-buttons-and-focus
   "Losing focus drops held buttons and the focused window, then notifies the client."
   (with-fresh-app
@@ -198,6 +198,98 @@ SECONDS. SBCL only."
         (gui-window-gtk::window-focus-left win)
         (is (null (gui-app:mouse-buttons gui-app:*lisp-app*)))
         (is (equal (list win :focus-leave nil) received))))))
+
+(test set-current-focus-tracks-lisp-window
+  "%SET-CURRENT-FOCUS updates and clears CURRENT-FOCUS using LISP-WINDOW."
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window)))
+      (gui-window-gtk:window-creation-from-simulation :set-focus-win win)
+      (gui-window-gtk::%set-current-focus nil)
+      (is-false (gui-app:current-focus-window gui-app:*lisp-app* win))
+      (gui-window-gtk::%set-current-focus win)
+      (is-true (gui-app:current-focus-window gui-app:*lisp-app* win))
+      (is (eq win (gui-app:current-focus gui-app:*lisp-app*))))))
+
+(test motion-helpers-update-app-state-before-client-dispatch
+  "%NOTE-MOTION-ENTER, %NOTE-MOTION, and %NOTE-MOTION-LEAVE sync *LISP-APP* before notifying client."
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window))
+          (seen-events '())
+          (coords-on-enter nil)
+          (motion-win-on-enter nil)
+          (coords-on-motion nil)
+          (coords-on-leave nil)
+          (motion-win-on-leave :not-set))
+      (let ((gui-app:*client*
+              (make-instance 'gui-app:client
+                             :process-event (lambda (w event args)
+                                              (push (list w event args) seen-events)
+                                              (case event
+                                                (:motion-enter
+                                                 (setf coords-on-enter (gui-app:mouse-coordinates gui-app:*lisp-app*)
+                                                       motion-win-on-enter
+                                                       (gui-app:current-motion-window-p gui-app:*lisp-app* w)))
+                                                (:motion
+                                                 (setf coords-on-motion (gui-app:mouse-coordinates gui-app:*lisp-app*)))
+                                                (:motion-leave
+                                                 (setf coords-on-leave (gui-app:mouse-coordinates gui-app:*lisp-app*)
+                                                       motion-win-on-leave
+                                                       (gui-app:current-motion-window-p gui-app:*lisp-app* w))))))))
+        (gui-window-gtk:window-creation-from-simulation :motion-win win)
+
+        (gui-window-gtk::%note-motion-enter win 11 22)
+        (is (equal '(11 . 22) coords-on-enter))
+        (is-true motion-win-on-enter)
+        (is (equal '(11 . 22) (gui-app:mouse-coordinates gui-app:*lisp-app*)))
+        (is-true (gui-app:current-motion-window-p gui-app:*lisp-app* win))
+
+        (gui-window-gtk::%note-motion win 33 44)
+        (is (equal '(33 . 44) coords-on-motion))
+        (is (equal '(33 . 44) (gui-app:mouse-coordinates gui-app:*lisp-app*)))
+        (is-true (gui-app:current-motion-window-p gui-app:*lisp-app* win))
+
+        (gui-window-gtk::%note-motion-leave win)
+        (is (null coords-on-leave))
+        (is-false motion-win-on-leave)
+        (is (null (gui-app:mouse-coordinates gui-app:*lisp-app*)))
+        (is-false (gui-app:current-motion-window-p gui-app:*lisp-app* win))
+
+        (is (equal (list (list win :motion-leave nil)
+                         (list win :motion '(33 44))
+                         (list win :motion-enter '(11 22)))
+                   seen-events))))))
+
+(test button-helpers-update-app-state-before-client-dispatch
+  "%NOTE-BUTTON-PRESSED and %NOTE-BUTTON-RELEASED sync held buttons before notifying client."
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window))
+          (seen-events '())
+          (held-on-press nil)
+          (held-on-release :not-set))
+      (let ((gui-app:*client*
+              (make-instance 'gui-app:client
+                             :process-event (lambda (w event args)
+                                              (push (list w event args) seen-events)
+                                              (case event
+                                                (:pressed
+                                                 (setf held-on-press
+                                                       (gui-app:mouse-button-held-p gui-app:*lisp-app* (first args))))
+                                                (:released
+                                                 (setf held-on-release
+                                                       (gui-app:mouse-button-held-p gui-app:*lisp-app* (first args)))))))))
+        (gui-window-gtk:window-creation-from-simulation :btn-win win)
+
+        (gui-window-gtk::%note-button-pressed win 1 50 60)
+        (is-true held-on-press)
+        (is-true (gui-app:mouse-button-held-p gui-app:*lisp-app* 1))
+
+        (gui-window-gtk::%note-button-released win 1 50 60)
+        (is-false held-on-release)
+        (is-false (gui-app:mouse-button-held-p gui-app:*lisp-app* 1))
+
+        (is (equal (list (list win :released '(1 50 60))
+                         (list win :pressed '(1 50 60)))
+                   seen-events))))))
 
 ;;; ========================= gui-events =======================================
 (test gui-events-dispatches-to-client-hook
