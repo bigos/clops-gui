@@ -9,13 +9,14 @@
 
 (format t "~&running terminal test loader~%~%")
 
-(if T
-    (progn
-      (ql:quickload :clops-gui/tests))
-    (progn
-      ;; more detailed compilation notes
-      (asdf:load-system :clops-gui       :force T)
-      (asdf:load-system :clops-gui/tests :force T)))
+;; We default to using Quicklisp to load the system, which handles the source
+;; registry and dependencies. If you need to force a clean local rebuild for
+;; debugging compiler notes, uncomment the ASDF lines below.
+(ql:quickload :clops-gui/tests)
+
+;; Alternatively:
+;; (asdf:load-system :clops-gui       :force T)
+;; (asdf:load-system :clops-gui/tests :force T)
 
 ;; RUN-THE-TESTS returns true only when every check passed.
 (sb-ext:exit :code (if (clops-gui-tests:run-the-tests) 0 1))
