@@ -21,10 +21,16 @@
 
 ;;; === state ==================================================================
 (defvar *model* nil "The boxes model holding the box coordinates and size.")
+(defvar *dragging-p* nil "True when the user is actively dragging the box.")
+(defvar *drag-offset-x* 0 "X offset between mouse and box top-left corner.")
+(defvar *drag-offset-y* 0 "Y offset between mouse and box top-left corner.")
 
 (defun init ()
   ;; Create a fresh boxes model
   (setf *model* (boxes:make-model)
+        *dragging-p* nil
+        *drag-offset-x* 0
+        *drag-offset-y* 0
         ;; Set up the GUI client
         gui-app:*client*
         (make-instance 'gui-app:client
@@ -36,6 +42,18 @@
         gui-window-gtk:*initial-window-height* 400
         gui-window-gtk:*initial-title*         "Moving Boxes")
   *model*)
+
+(defun point-in-box-p (x y)
+  "Returns T if the mouse coordinates X, Y are inside the current box."
+  (when *model*
+    (let ((bx (boxes:bbx *model*))
+          (by (boxes:bby *model*))
+          (bw (boxes:grw *model*))
+          (bh (boxes:grh *model*)))
+      (and (>= x bx)
+           (<= x (+ bx bw))
+           (>= y by)
+           (<= y (+ by bh))))))
 
 ;;; === draw window ============================================================
 (defmethod draw-window ((window boxes-window))
@@ -79,11 +97,10 @@
      (destructuring-bind (x y) args
        (when *model*
          (setf (boxes:mouse-position *model*) (cons x y))
-         ;; If the mouse is pressed and moving, update the box position
-         (when (and (gui-app:mouse-button-held-p gui-app:*lisp-app* 1)
-                    (boxes:mouse-over-p *model*)) ; Only drag if we started on it
-           (setf (boxes:bbx *model*) (- x (/ (boxes:grw *model*) 2))
-                 (boxes:bby *model*) (- y (/ (boxes:grh *model*) 2)))))))
+         ;; If we are dragging, update the box position using the drag offset
+         (when *dragging-p*
+           (setf (boxes:bbx *model*) (- x *drag-offset-x*)
+                 (boxes:bby *model*) (- y *drag-offset-y*))))))
 
     (:motion-leave
      (when *model*
@@ -93,14 +110,19 @@
      ;; args: (button x y)
      (destructuring-bind (button x y) args
        (gui-app:mouse-button-pressed button)
-       ;; Set the mouse position so mouse-over-p works immediately
-       (when *model* (setf (boxes:mouse-position *model*) (cons x y)))))
+       (when (and (= button 1) (point-in-box-p x y))
+         ;; Record the offset between the mouse and the top-left of the box
+         (setf *dragging-p* t
+               *drag-offset-x* (- x (boxes:bbx *model*))
+               *drag-offset-y* (- y (boxes:bby *model*))))))
 
     (:released
      ;; args: (button x y)
      (destructuring-bind (button _x _y) args
        (declare (ignore _x _y))
-       (gui-app:mouse-button-released button)))
+       (gui-app:mouse-button-released button)
+       (when (= button 1)
+         (setf *dragging-p* nil))))
 
     (:scroll
      ;; args: (dx dy)
