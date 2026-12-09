@@ -11,6 +11,8 @@
    #:absolute-coordinates
    #:add-child
    #:add-children
+   #:bbx                     ; <-- ADD THIS
+   #:bby                     ; <-- ADD THIS
    #:bchar
    #:box
    #:boxes-window
@@ -24,6 +26,8 @@
    #:font-size
    #:font-weight
    #:grow
+   #:grh                     ; <-- ADD THIS
+   #:grw                     ; <-- ADD THIS
    #:height
    #:main
    #:make-coordinates-absolute

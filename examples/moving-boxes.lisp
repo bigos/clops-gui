@@ -2,7 +2,9 @@
 
 ;;;; Example moving-boxes
 
+;; (ql:quickload :clops-gui)
 ;; (load "~/Programming/Lisp/clops-gui/examples/moving-boxes.lisp")
+;; (moving-boxes:main)
 
 (defpackage #:moving-boxes
   (:use #:cl)
@@ -36,7 +38,7 @@
   *model*)
 
 ;;; === draw window ============================================================
-(defun draw-window ((window boxes-window))
+(defmethod draw-window ((window boxes-window))
   (declare (ignore window))
   (cairo:set-source-rgb 0.2 0.2 0.2) ; Dark background
   (cairo:paint)
@@ -67,7 +69,7 @@
       (cairo:show-text "Drag me!"))))
 
 ;;; === events =================================================================
-(defun process-gtk-event ((lisp-window boxes-window) event args)
+(defmethod process-gtk-event ((lisp-window boxes-window) event args)
   (case event
     (:timeout
      nil)
