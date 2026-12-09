@@ -6,13 +6,20 @@
 
 ;;; ========================== client protocol =================================
 (defclass/std client ()
-  ((process-event :documentation "Function of (window event &rest args) to dispatch GUI events.")
-   (draw          :documentation "Function of (window) to draw the canvas.")
-   (menu-bar      :documentation "Function of (app lisp-window) to build the menu.")
-   (open-file     :documentation "Function of (value) when a file is selected.")
-   (cancel-open   :documentation "Function of (value) when open dialog is cancelled.")
-   (save-file     :documentation "Function of (value) when a save path is selected.")
-   (cancel-save   :documentation "Function of (value) when save dialog is cancelled.")))
+  ((process-event :accessor client-process-event
+                  :documentation "Function of (window event args) to dispatch GUI events.")
+   (draw          :accessor client-draw
+                  :documentation "Function of (window) to draw the canvas.")
+   (menu-bar      :accessor client-menu-bar
+                  :documentation "Function of (app lisp-window) to build the menu.")
+   (open-file     :accessor client-open-file
+                  :documentation "Function of (value) when a file is selected.")
+   (cancel-open   :accessor client-cancel-open
+                  :documentation "Function of (value) when open dialog is cancelled.")
+   (save-file     :accessor client-save-file
+                  :documentation "Function of (value) when a save path is selected.")
+   (cancel-save   :accessor client-cancel-save
+                  :documentation "Function of (value) when save dialog is cancelled.")))
 
 (defparameter *client* nil
   "The active client object providing callbacks for the GUI.")
@@ -66,7 +73,6 @@
     (when key
       (gethash key (windows app)))))
 
-;;; prefix with % for private functions
 (defun %window-assert (window)
   (assert (or (typep window 'gui-window:lisp-window)
               (typep window 'gir::object-instance)
@@ -101,22 +107,17 @@
           (current-motion *lisp-app*) nil)))
 
 (defmethod mouse-button-pressed (button)
-  "Record BUTTON as held. Pressing a button that is already held changes nothing,
-  so a missed release can never pile up. Other held buttons are left alone."
   (let ((app (%require-app)))
     (pushnew button (mouse-buttons app))
     (values)))
 
 (defmethod mouse-button-released (button)
-  "Record BUTTON as no longer held. Releasing a button that is not held changes
-  nothing."
   (let ((app (%require-app)))
     (setf (mouse-buttons app)
           (remove button (mouse-buttons app)))
     (values)))
 
 (defmethod mouse-buttons-clear ()
-  "Forget every held button, for example when releases may have been missed."
   (when *lisp-app*
     (setf (mouse-buttons *lisp-app*) nil))
   (values))
