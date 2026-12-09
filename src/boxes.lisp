@@ -191,12 +191,16 @@
   At least one character is returned when STR is non-empty, even if it does not
   fit, because RENDER-NODE-TEXT-WRAP splits text into chunks of the returned
   length and could never finish on an empty chunk. For an empty STR the result is
-  (values \"\" 0 nil); callers default a NIL height."
+  (values \"\" 0 *DEFAULT-LINE-HEIGHT*): an empty string still occupies one line,
+  so callers can use HEIGHT without a NIL check."
   (check-type str string)
   (check-type box-width real)
   (apply-default-text-font)
   (if (zerop (length str))
-      (values "" 0 nil)
+      ;; BUG #4 FIX: return a real height for the empty case, not NIL, so no
+      ;; caller has to special-case it. Matches the one-line convention that
+      ;; RENDER-NODE-TEXT-WRAP and UPDATE-WRAPPED-HEIGHT use elsewhere.
+      (values "" 0 *default-line-height*)
       (flet ((extents (text)
                (multiple-value-bind (xb yb width height)
                    (handler-bind
@@ -234,8 +238,11 @@
   (multiple-value-bind (str width height)
       (string-in-width (text node) (width node))
     (declare (ignore width))
-    (when (null height)
-      (setf height *default-line-height*))
+    ;; BUG #4 FIX: HEIGHT is always a positive integer now (STRING-IN-WIDTH
+    ;; defaults empty text to *DEFAULT-LINE-HEIGHT*). The OR is belt-and-braces,
+    ;; kept so a future change to STRING-IN-WIDTH cannot silently break this
+    ;; caller.
+    (setf height (or height *default-line-height*))
     (cairo:move-to (x (coordinates-absolute node))
                    (+ height (y (coordinates-absolute node))))
     (gui-color:set-rgba "black")
@@ -262,6 +269,9 @@
   (multiple-value-bind (sample line-width raw-height)
       (string-in-width text box-width)
     (declare (ignore line-width))
+    ;; BUG #4 FIX: RAW-HEIGHT is always a positive integer now, so this OR is
+    ;; defensive rather than load-bearing. Kept for the same reason as the OR
+    ;; in RENDER-NODE-TEXT-TRUNCATE.
     (let* ((line-height (or raw-height *default-line-height*))
            (lines (split-text-into-lines text (max 1 (length sample))))
            (total-height (* (+ line-height 2) (length lines))))
