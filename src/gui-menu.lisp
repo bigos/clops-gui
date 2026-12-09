@@ -5,22 +5,19 @@
 
 (in-package #:gui-menu)
 
-(defun %gir-object-name (obj)
-  (let ((klass (when (find-symbol "GIR-CLASS-OF" :gir)
-                 (funcall (find-symbol "GIR-CLASS-OF" :gir) obj))))
-    (dolist (target (remove nil (list klass obj)))
-      (dolist (sym-name '("INFO-NAME" "NAME-OF"))
-        (let ((sym (find-symbol sym-name :gir)))
-          (when (and sym
-                     (fboundp sym)
-                     (compute-applicable-methods (symbol-function sym) (list target)))
-            (let ((val (funcall (symbol-function sym) target)))
-              (when (stringp val)
-                (return-from %gir-object-name val)))))))))
-
 (defun %menu-item-p (item)
+  "True when ITEM is a GIO MenuItem.
+
+  Identifies by the TYPE-OF symbol name rather than by GIR introspection
+  metadata: TYPE-OF on a GObject instance returns the registered Lisp class,
+  whose name follows the GObject type name (\"MenuItem\" -> MENU-ITEM). This is
+  stable across cl-gobject-introspection versions, unlike EQ/EQUALP on
+  GIR:NGET results (which return fresh wrappers each call) or GIR:INFO-NAME
+  (which is not exported in some versions)."
   (and (typep item 'gir::object-instance)
-       (equal "MenuItem" (%gir-object-name item))))
+       (let ((tn (type-of item)))
+         (and (symbolp tn)
+              (string= "MENU-ITEM" (symbol-name tn))))))
 
 (defun prepare-radio-action (lisp-window app action-name default)
   (let ((action

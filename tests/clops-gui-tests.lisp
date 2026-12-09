@@ -213,6 +213,33 @@ SECONDS. SBCL only."
     (gui-events:de-resize :w1 800 600)
     (is (equal '(:w1 :resize (800 600)) received))))
 
+;;; ========================= gui-menu =========================================
+;;; %MENU-ITEM-P must recognize freshly created GIO MenuItems, whose gir
+;;; wrapper object is not EQ to a fresh GIR:NGET result. The old implementation
+;;; compared with EQ/EQUALP on the nget result and would return NIL here,
+;;; which made BUILD-MENU error with "unexpected menu item or option".
+(test menu-item-p-recognizes-real-menu-items
+  "A real GIO MenuItem is recognized; arbitrary gir objects and non-gir values are not."
+  (let ((item (gio:make-menu-item :label "Test" :detailed-action "app.test")))
+    (is-true (gui-menu::%menu-item-p item))
+    (is-false (gui-menu::%menu-item-p "not a gir object"))
+    (is-false (gui-menu::%menu-item-p 42))
+    (is-false (gui-menu::%menu-item-p nil))))
+
+(test build-menu-accepts-real-menu-items-and-submenus
+  "BUILD-MENU recognizes menu items, submenu descriptors, and errors on garbage."
+  (let ((menu (gio:make-menu))
+        (item (gio:make-menu-item :label "Test" :detailed-action "app.test")))
+    ;; A real MenuItem is accepted
+    (is-true (progn (gui-menu:build-menu menu item) t))
+    ;; A submenu descriptor is accepted
+    (is-true (progn (gui-menu:build-menu
+                     menu
+                     (gui-menu:prepare-submenu "Sub" item))
+                    t))
+    ;; Garbage is rejected
+    (signals error (gui-menu:build-menu menu "not a menu item"))))
+
 ;;; ========================= end-to-end client dispatch =======================
 ;;; The unit test above proves GUI-EVENTS sends flat args to its client hook.
 ;;; This test proves a real client (counter's PROCESS-GTK-EVENT) consumes them
