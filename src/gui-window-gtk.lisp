@@ -22,23 +22,24 @@
                                     (res :pointer)
                                     (data :pointer))
   (declare (ignore data))
-  (warn "running file dialog save callback")
+  (format *debug-io* "~&[gui-window-gtk] Running file dialog save callback~%")
   (let* ((dialog (gobj:pointer-object source-object 'gtk4:file-dialog))
          (result (gobj:pointer-object res 'gio:async-result)))
     (handler-case
         (let ((file (gtk4:file-dialog-save-finish dialog result)))
-          (format t "selected ~S~%" (gio:file-uri file))
+          (format *debug-io* "~&[gui-window-gtk] Selected ~S~%" (gio:file-uri file))
           (when *client-fn-save-file*
             (funcall *client-fn-save-file* (selected-value (gio:file-uri file)))))
       (error (se)
-        (format t "we had error ~S~%" se)
+        (format *debug-io* "~&[gui-window-gtk] We had error ~S~%" se)
         (when *client-fn-cancel-save-file*
           (funcall *client-fn-cancel-save-file* (closed-value)))))))
 
 ;;; TODO add filters
 ;; https://docs.gtk.org/gtk4/method.FileDialog.save.html
 (defun present-file-save-dialog (&key title initial-folder initial-file)
-  (format t "runnig save dialog tile ~S, folder ~S, file ~S~%" title initial-folder initial-file)
+  (format *debug-io* "~&[gui-window-gtk] Running save dialog title ~S, folder ~S, file ~S~%"
+          title initial-folder initial-file)
   (let ((file-dialog (gtk4:make-file-dialog)))
     (when title
       (setf (gir:property file-dialog 'title) title))
@@ -46,7 +47,6 @@
       (setf (gir:property file-dialog 'initial-file) (gio:file-new-for-path initial-file)))
     (when initial-folder
       (setf (gir:property file-dialog 'initial-folder) (gio:file-new-for-path initial-folder)))
-    (warn "running file dialog save")
     (gtk4:file-dialog-save file-dialog
                            (cffi:null-pointer)
                            (cffi:null-pointer)
@@ -57,12 +57,12 @@
                                     (res :pointer)
                                     (data :pointer))
   (declare (ignore data))
-  (warn "running file dialog open callback")
+  (format *debug-io* "~&[gui-window-gtk] Running file dialog open callback~%")
   (let* ((dialog (gobj:pointer-object source-object 'gtk4:file-dialog))
          (result (gobj:pointer-object res 'gio:async-result)))
     (handler-case
         (let ((file (gtk4:file-dialog-open-finish dialog result)))
-          (warn "result of file ~S" (gio:file-uri file))
+          (format *debug-io* "~&[gui-window-gtk] Result of file ~S~%" (gio:file-uri file))
           (when *client-fn-open-file*
             (funcall *client-fn-open-file* (selected-value (gio:file-uri file)))))
       (error (se)
@@ -71,12 +71,12 @@
           (funcall *client-fn-cancel-open-file* (closed-value)))))))
 
 (defun present-file-open-dialog (&key title initial-folder)
+  (format *debug-io* "~&[gui-window-gtk] Running file dialog open~%")
   (let ((file-dialog (gtk4:make-file-dialog)))
     (when title
       (setf (gir:property file-dialog 'title) title))
     (when initial-folder
       (setf (gir:property file-dialog 'initial-folder) (gio:file-new-for-path initial-folder)))
-    (warn "running file dialog open")
     (gtk4:file-dialog-open file-dialog
                            (cffi:null-pointer)
                            (cffi:null-pointer)
@@ -94,7 +94,7 @@
     (gtk4:window-present dialog)))
 
 (defun about-dialog (data)
-  (warn "called about dialog")
+  (format *debug-io* "~&[gui-window-gtk] Called about dialog~%")
   (let ((dialog (gtk4:make-about-dialog)))
     (setf (gtk4:about-dialog-authors      dialog) (getf data :authors)
           (gtk4:about-dialog-website      dialog) (getf data :website)
@@ -145,12 +145,9 @@
 
 ;; ============================ events =========================================
 (defun window-focus-left (lisp-window)
-  "Called when LISP-WINDOW loses keyboard focus. This function OWNS the
-  focus-leave state reset: it clears the focused window and held mouse buttons
-  (because their releases may never reach us), THEN dispatches :focus-leave to
-  the client. Clients must treat the state as already cleared and must not
-  clear it themselves — see FOCUS-LEAVE-CLEARS-HELD-BUTTONS-AND-FOCUS, which
-  asserts the client sees the cleared state."
+  "Called when the window loses keyboard focus. Forget the focused window and any
+held mouse buttons, because their release events may never reach us, then tell
+the client. The reset happens first so the client sees a consistent state."
   (when gui-app:*lisp-app*
     (setf (gui-app:current-focus gui-app:*lisp-app*) nil))
   (gui-app:mouse-buttons-clear)
@@ -300,7 +297,8 @@
 
     (window-events window lisp-window)
 
-    (format t "actions defined for app ~A~%" (gio:action-group-list-actions app))
+    (format *debug-io* "~&[gui-window-gtk] Actions defined for app ~A~%"
+            (gio:action-group-list-actions app))
 
     (gtk4:window-present window)
 
