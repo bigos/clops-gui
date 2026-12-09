@@ -12,11 +12,11 @@
                 ((:file "packages")
                  (:file "bigos-macros")
                  (:file "gui-color")
+                 (:file "gui-window")     ; Moved up
+                 (:file "gui-app")        ; Moved up
                  (:file "gui-events")
                  (:file "gui-drawing")
                  (:file "gui-menu")
-                 (:file "gui-window")
-                 (:file "gui-app")
                  (:file "gui-window-gtk")
                  (:file "boxes"))))
   :in-order-to ((test-op (test-op "clops-gui/tests")))

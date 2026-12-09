@@ -17,10 +17,6 @@
 
 (in-package #:gui-menu)
 
-(declaim (optimize (speed 0) (safety 3) (debug 3)))
-
-(in-package #:gui-menu)
-
 (defun %menu-item-p (item)
   "True when ITEM is a GIO MenuItem."
   (typep item 'gio:menu-item))

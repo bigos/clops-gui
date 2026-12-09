@@ -1,4 +1,5 @@
 (declaim (optimize (speed 0) (safety 3) (debug 3)))
+
 (defpackage #:gui-app
   (:use #:cl)
   (:import-from :serapeum #:~>)
@@ -36,43 +37,6 @@
 (in-package #:gui-app)
 
 (declaim (optimize (speed 0) (safety 3) (debug 3)))
-
-(defparameter *lisp-app* nil)
-
-;;; ========================== client protocol =================================
-(defclass/std client ()
-  ((process-event :accessor client-process-event
-                  :documentation "Function of (window event args) to dispatch GUI events.")
-   (draw          :accessor client-draw
-                  :documentation "Function of (window) to draw the canvas.")
-   (menu-bar      :accessor client-menu-bar
-                  :documentation "Function of (app lisp-window) to build the menu.")
-   (open-file     :accessor client-open-file
-                  :documentation "Function of (value) when a file is selected.")
-   (cancel-open   :accessor client-cancel-open
-                  :documentation "Function of (value) when open dialog is cancelled.")
-   (save-file     :accessor client-save-file
-                  :documentation "Function of (value) when a save path is selected.")
-   (cancel-save   :accessor client-cancel-save
-                  :documentation "Function of (value) when save dialog is cancelled.")))
-
-(defparameter *client* nil
-  "The active client object providing callbacks for the GUI.")
-
-;;; ========================== windows =========================================
-
-(defclass/std lisp-app ()
-  ((gtk4-app
-    :type (or gir::object-instance null))
-   (windows :std (make-hash-table))
-   (current-motion)
-   (current-focus    ; it is not reliable for the last created window
-    )
-   (mouse-coordinates)
-   (mouse-buttons
-    :documentation "List of the mouse buttons currently held, most recently pressed first. Each button appears at most once.")))
-
-(in-package #:gui-app)
 
 (defparameter *lisp-app* nil)
 

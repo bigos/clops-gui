@@ -19,15 +19,6 @@
 
 (in-package #:gui-window-gtk)
 
-(declaim (optimize (speed 0) (safety 3) (debug 3)))
-
-(defparameter *timeout-period* 1000)
-(defparameter *initial-window-width* 400)
-(defparameter *initial-window-height* 200)
-(defparameter *initial-title* "change me")
-
-(in-package #:gui-window-gtk)
-
 (defparameter *timeout-period* 1000)
 (defparameter *initial-window-width* 400)
 (defparameter *initial-window-height* 200)

@@ -1,5 +1,62 @@
 (declaim (optimize (speed 0) (safety 3) (debug 3)))
 
+(defpackage #:boxes
+  (:use #:cl)
+  (:import-from :serapeum #:~> #:@)
+  (:import-from :bigos-macros #:decft #:with-base-defclass)
+  (:import-from :defclass-std #:defclass/std)
+  (:export
+   #:*default-line-height*
+   #:*model*
+   #:absolute-coordinates
+   #:add-child
+   #:add-children
+   #:bchar
+   #:box
+   #:boxes-window
+   #:children
+   #:coordinates
+   #:coordinates-absolute
+   #:coordinates-relative
+   #:font-color
+   #:font-face
+   #:font-slant
+   #:font-size
+   #:font-weight
+   #:grow
+   #:height
+   #:main
+   #:make-coordinates-absolute
+   #:make-coordinates-relative
+   #:make-model
+   #:make-node
+   #:make-node-auto
+   #:make-node-down
+   #:make-node-left
+   #:make-node-right
+   #:make-node-up
+   #:model
+   #:mouse-over-p
+   #:mouse-position
+   #:node
+   #:node-character
+   #:node-down
+   #:node-horizontal
+   #:node-left
+   #:node-right
+   #:node-text
+   #:node-up
+   #:node-vertical
+   #:parent
+   #:render
+   #:render-frame
+   #:split-text-into-lines
+   #:string-in-width
+   #:width
+   #:wrap
+   #:x
+   #:y))
+
 (in-package #:boxes)
 
 ;;; --- classes ----------------------------------------------------------------
