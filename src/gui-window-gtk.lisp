@@ -145,9 +145,12 @@
 
 ;; ============================ events =========================================
 (defun window-focus-left (lisp-window)
-  "Called when the window loses keyboard focus. Forget the focused window and any
-held mouse buttons, because their release events may never reach us, then tell
-the client. The reset happens first so the client sees a consistent state."
+  "Called when LISP-WINDOW loses keyboard focus. This function OWNS the
+  focus-leave state reset: it clears the focused window and held mouse buttons
+  (because their releases may never reach us), THEN dispatches :focus-leave to
+  the client. Clients must treat the state as already cleared and must not
+  clear it themselves — see FOCUS-LEAVE-CLEARS-HELD-BUTTONS-AND-FOCUS, which
+  asserts the client sees the cleared state."
   (when gui-app:*lisp-app*
     (setf (gui-app:current-focus gui-app:*lisp-app*) nil))
   (gui-app:mouse-buttons-clear)

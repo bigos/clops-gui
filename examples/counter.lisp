@@ -133,9 +133,10 @@
     (:focus-enter
      nil)
     (:focus-leave
-     (when gui-app:*lisp-app*
-       (setf (gui-app:current-focus gui-app:*lisp-app*) nil))
-     (gui-app:mouse-buttons-clear))
+     ;; GUI-WINDOW-GTK:WINDOW-FOCUS-LEFT already cleared *LISP-APP*'s focus
+     ;; and mouse buttons before dispatching this event; the client only
+     ;; consumes the notification and does not clear again.
+     nil)
     (:pressed
      ;; FLAT args: (button x y)
      (destructuring-bind (button x y) args
