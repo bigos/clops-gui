@@ -1,7 +1,24 @@
-(declaim (optimize (speed 0) (safety 3) (debug 3)))
+(defpackage #:gui-window
+  (:use #:cl)
+  (:import-from :serapeum #:~>)
+  (:import-from :defclass-std #:defclass/std)
+  (:export
+   #:add-child
+   #:all-widgets
+   #:children
+   #:dimensions
+   #:gir-window
+   #:gir-menu-bar
+   #:gir-canvas
+   #:lisp-window
+   #:redraw-canvas
+   #:steal-focus
+   #:window-hkey
+   #:window-resize))
 
-;;; ============================ package gui-window ============================
 (in-package #:gui-window)
+
+(declaim (optimize (speed 0) (safety 3) (debug 3)))
 
 (defclass/std lisp-window ()
   ((gir-window  :type (or gir::object-instance keyword null)
@@ -51,5 +68,3 @@
   (when (gir-window lisp-window)
     (setf (gtk4:root-focus (gir-window lisp-window)) nil)
     (setf (gtk4:root-focus (gir-window lisp-window)) (gir-window lisp-window))))
-
-;;; ============================ window child widgets ==========================

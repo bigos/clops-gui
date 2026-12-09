@@ -1,6 +1,28 @@
-(declaim (optimize (speed 0) (safety 3) (debug 3)))
+(defpackage #:gui-events
+  (:use #:cl)
+  (:import-from :serapeum #:~>)
+  (:import-from :defclass-std #:defclass/std)
+  (:export
+   #:de-focus-enter
+   #:de-focus-leave
+   #:de-key-pressed
+   #:de-key-released
+   #:de-menu-bool
+   #:de-menu-radio
+   #:de-menu-simple
+   #:de-motion
+   #:de-motion-enter
+   #:de-motion-leave
+   #:de-pressed
+   #:de-released
+   #:de-resize
+   #:de-scroll
+   #:de-timeout
+   #:process-event))
 
 (in-package #:gui-events)
+
+(declaim (optimize (speed 0) (safety 3) (debug 3)))
 
 ;;; ================================= All defined GUI Events ===========================
 

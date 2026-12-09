@@ -1,5 +1,31 @@
 (declaim (optimize (speed 0) (safety 3) (debug 3)))
 
+(defpackage #:gui-window-gtk
+  (:use #:cl)
+  (:import-from :serapeum #:~>)
+  (:import-from :defclass-std #:defclass/std)
+  (:export
+   #:*initial-title*
+   #:*initial-window-height*
+   #:*initial-window-width*
+   #:*timeout-period*
+   #:close-all-windows-and-quit
+   #:present-about-dialog
+   #:present-file-open-dialog
+   #:present-file-save-dialog
+   #:window-main
+   #:window-creation-from-menu
+   #:window-creation-from-simulation))
+
+(in-package #:gui-window-gtk)
+
+(declaim (optimize (speed 0) (safety 3) (debug 3)))
+
+(defparameter *timeout-period* 1000)
+(defparameter *initial-window-width* 400)
+(defparameter *initial-window-height* 200)
+(defparameter *initial-title* "change me")
+
 (in-package #:gui-window-gtk)
 
 (defparameter *timeout-period* 1000)

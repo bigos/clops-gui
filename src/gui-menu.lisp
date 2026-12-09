@@ -3,6 +3,22 @@
 ;; =================== package gui-menu ========================================
 ;; https://docs.gtk.org/gio/ctor.MenuItem.new_section.html ; ===================
 
+(defpackage #:gui-menu
+  (:use #:cl)
+  (:export
+   #:build-items
+   #:build-menu
+   #:prepare-item-bool
+   #:prepare-item-radio
+   #:prepare-item-simple
+   #:prepare-radio-action
+   #:prepare-section
+   #:prepare-submenu))
+
+(in-package #:gui-menu)
+
+(declaim (optimize (speed 0) (safety 3) (debug 3)))
+
 (in-package #:gui-menu)
 
 (defun %menu-item-p (item)

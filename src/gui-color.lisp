@@ -1,6 +1,13 @@
-(declaim (optimize (speed 0) (safety 3) (debug 3)))
+(defpackage #:gui-color
+  (:use #:cl)
+  (:export
+   #:clear-rgba-cache
+   #:rgba-for-color
+   #:set-rgba))
 
 (in-package #:gui-color)
+
+(declaim (optimize (speed 0) (safety 3) (debug 3)))
 
 (cffi:defcstruct gdk-rgba
   (red   :float)

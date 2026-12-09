@@ -1,5 +1,12 @@
 ;;; type related macros
 
+(defpackage #:bigos-macros
+  (:use #:cl)
+  (:import-from :defclass-std #:defclass/std)
+  (:export #:decft
+           #:once-only
+           #:with-base-defclass
+           #:with-gensyms))
 
 (in-package :bigos-macros)
 

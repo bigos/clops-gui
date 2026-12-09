@@ -1,6 +1,12 @@
-(declaim (optimize (speed 0) (safety 3) (debug 3)))
+(defpackage #:gui-drawing
+  (:use #:cl)
+  (:export
+   #:%draw-func
+   #:simulate-draw-func))
 
 (in-package #:gui-drawing)
+
+(declaim (optimize (speed 0) (safety 3) (debug 3)))
 
 ;;; both %draw-func and simulate-draw-func create context on each call
 ;;; we need to investigate whether it is necessary only on
