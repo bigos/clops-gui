@@ -120,12 +120,12 @@
           (t
            nil))))
 
-(defmethod process-gtk-event ((lisp-window boxes-window) event &rest args)
+(defmethod process-gtk-event ((lisp-window boxes-window) event args)
   (case event
     (:timeout
      nil)
     ((:motion :motion-enter)
-     ;; FLAT args: (x y)
+     ;; args: (x y)
      (destructuring-bind (x y) args
        (gui-app:mouse-motion-enter lisp-window x y)))
     (:motion-leave
@@ -138,7 +138,7 @@
      ;; consumes the notification and does not clear again.
      nil)
     (:pressed
-     ;; FLAT args: (button x y)
+     ;; args: (button x y)
      (destructuring-bind (button x y) args
        (gui-app:mouse-button-pressed button)
        (when (and *counter* (= button 1))
@@ -147,30 +147,30 @@
                ((point-in-rect-p x y *btn-minus*)
                 (decrement-counter *counter*))))))
     (:released
-     ;; FLAT args: (button x y)
+     ;; args: (button x y)
      (destructuring-bind (button _x _y) args
        (declare (ignore _x _y))
        (gui-app:mouse-button-released button)))
     (:scroll
-     ;; FLAT args: (dx dy)
+     ;; args: (dx dy)
      (destructuring-bind (_dx dy) args
        (declare (ignore _dx))
        (when *counter*
          (cond ((> dy 0) (increment-counter *counter*))
                ((< dy 0) (decrement-counter *counter*))))))
     (:resize
-     ;; FLAT args: (new-width new-height)
+     ;; args: (new-width new-height)
      (destructuring-bind (new-width new-height) args
        (gui-window:window-resize new-width new-height lisp-window)
        (setf (width lisp-window) new-width
              (height lisp-window) new-height)))
     (:key-pressed
-     ;; FLAT args: (entered key-name key-code mods)
+     ;; args: (entered key-name key-code mods)
      (destructuring-bind (_entered key-name _key-code _mods) args
        (declare (ignore _entered _key-code _mods))
        (handle-counter-key *counter* key-name)))
     (:menu-simple
-     ;; FLAT args: (menu-item)  -- note: de-menu-simple passes ONE arg
+     ;; args: (menu-item)
      (destructuring-bind (menu-item) args
        (cond ((string= menu-item "reset")
               (when *counter* (reset-counter *counter*)))
@@ -225,10 +225,9 @@
 
 (defun experimental-run ()
   (let ((window (experiment-init)))
-    ;; FLAT args throughout
-    (process-gtk-event window :resize 400 300)
-    (process-gtk-event window :key-pressed "" "Up" 111 nil)
-    (process-gtk-event window :key-pressed "" "Up" 111 nil)
-    (process-gtk-event window :key-pressed "" "Down" 116 nil)
-    (process-gtk-event window :key-pressed "r" "r" 27 nil)
+    (process-gtk-event window :resize '(400 300))
+    (process-gtk-event window :key-pressed '("" "Up" 111 nil))
+    (process-gtk-event window :key-pressed '("" "Up" 111 nil))
+    (process-gtk-event window :key-pressed '("" "Down" 116 nil))
+    (process-gtk-event window :key-pressed '("r" "r" 27 nil))
     (counter-value *counter*)))
