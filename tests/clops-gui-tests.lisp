@@ -1,5 +1,14 @@
 (in-package #:clops-gui-tests)
 
+(in-package #:clops-gui-tests)
+
+;;; The counter example is user-facing sample code, not an ASDF component, so
+;;; load it here to make its event-handling path available to the end-to-end
+;;; test below. LOAD (rather than an ASDF component) keeps examples/ decoupled
+;;; from the test system.
+(eval-when (:load-toplevel :execute)
+  (load (asdf:system-relative-pathname :clops-gui "examples/counter.lisp")))
+
 (def-suite clops-gui-suite
   :description "Headless unit tests for clops-gui.")
 
@@ -63,9 +72,9 @@ SECONDS. SBCL only."
       (is (gui-app:current-motion-window-p gui-app:*lisp-app* win))
 
       (gui-app:mouse-button-pressed 1)
-      (is (= 1 (gui-app:mouse-button gui-app:*lisp-app*)))
+      (is-true (gui-app:mouse-button-held-p gui-app:*lisp-app* 1))
       (gui-app:mouse-button-released 1)
-      (is (= 0 (gui-app:mouse-button gui-app:*lisp-app*)))
+      (is-false (gui-app:mouse-button-held-p gui-app:*lisp-app* 1))
 
       (gui-app:mouse-motion-leave)
       (is (null (gui-app:mouse-coordinates gui-app:*lisp-app*)))
@@ -75,14 +84,10 @@ SECONDS. SBCL only."
 
 ;;; ========================= gui-app mouse buttons ============================
 ;;; The app tracks the SET of buttons currently held, most recent first.
-;;; MOUSE-BUTTON is the legacy numeric view: the sum of the held buttons.
 
 (defun held-buttons ()
   "Held buttons in ascending order, so tests do not depend on press order."
   (sort (copy-list (gui-app:mouse-buttons gui-app:*lisp-app*)) #'<))
-
-(defun current-mouse-button ()
-  (gui-app:mouse-button gui-app:*lisp-app*))
 
 (defun button-held-p (button)
   (gui-app:mouse-button-held-p gui-app:*lisp-app* button))
@@ -91,7 +96,6 @@ SECONDS. SBCL only."
   "A fresh app has no held buttons."
   (with-fresh-app
     (is (null (gui-app:mouse-buttons gui-app:*lisp-app*)))
-    (is (= 0 (current-mouse-button)))
     (is-false (button-held-p 1))))
 
 (test mouse-button-single-press-and-release
@@ -101,11 +105,9 @@ SECONDS. SBCL only."
       (gui-app:mouse-button-pressed b)
       (is (equal (list b) (held-buttons)))
       (is-true (button-held-p b))
-      (is (= b (current-mouse-button)))
       (gui-app:mouse-button-released b)
       (is (null (held-buttons)))
-      (is-false (button-held-p b))
-      (is (= 0 (current-mouse-button))))))
+      (is-false (button-held-p b)))))
 
 (test mouse-button-press-order-does-not-matter
   "The same buttons held in a different order give the same set."
@@ -116,8 +118,7 @@ SECONDS. SBCL only."
       (gui-app:mouse-buttons-clear)
       (gui-app:mouse-button-pressed 2)
       (gui-app:mouse-button-pressed 1)
-      (is (equal first-order (held-buttons)))
-      (is (= 3 (current-mouse-button))))))
+      (is (equal first-order (held-buttons))))))
 
 (test mouse-button-repeated-press-is-idempotent
   "Pressing a held button again does not pile up; one release clears it."
@@ -125,17 +126,14 @@ SECONDS. SBCL only."
     (dotimes (i 3)
       (gui-app:mouse-button-pressed 3))
     (is (equal '(3) (held-buttons)))
-    (is (= 3 (current-mouse-button)))
     (gui-app:mouse-button-released 3)
-    (is (null (held-buttons)))
-    (is (= 0 (current-mouse-button)))))
+    (is (null (held-buttons)))))
 
 (test mouse-button-release-of-unheld-button-is-ignored
   "Releasing a button that is not held never changes the state or goes negative."
   (with-fresh-app
     (gui-app:mouse-button-released 1)
     (is (null (held-buttons)))
-    (is (= 0 (current-mouse-button)))
 
     (gui-app:mouse-button-pressed 2)
     (gui-app:mouse-button-released 3)
@@ -143,8 +141,7 @@ SECONDS. SBCL only."
 
     (gui-app:mouse-button-released 2)
     (gui-app:mouse-button-released 2)
-    (is (null (held-buttons)))
-    (is (= 0 (current-mouse-button)))))
+    (is (null (held-buttons)))))
 
 (test mouse-buttons-lists-most-recent-first
   "MOUSE-BUTTONS keeps the most recently pressed button at the front."
@@ -161,8 +158,7 @@ SECONDS. SBCL only."
     (gui-app:mouse-button-pressed 2)
     (gui-app:mouse-button-pressed 3)
     (gui-app:mouse-buttons-clear)
-    (is (null (held-buttons)))
-    (is (= 0 (current-mouse-button)))))
+    (is (null (held-buttons)))))
 
 ;;; ========================= gui-window-gtk focus =============================
 (test focus-leave-clears-held-buttons-and-focus
@@ -184,7 +180,6 @@ SECONDS. SBCL only."
         (gui-window-gtk::window-focus-left win)
 
         (is (null (gui-app:mouse-buttons gui-app:*lisp-app*)))
-        (is (= 0 (gui-app:mouse-button gui-app:*lisp-app*)))
         (is (null (gui-app:current-focus gui-app:*lisp-app*)))
         (is-false (gui-app:current-focus-window gui-app:*lisp-app* win))
         ;; the client is told, and already sees the cleared state
@@ -219,6 +214,51 @@ SECONDS. SBCL only."
 
     (gui-events:de-resize :w1 800 600)
     (is (equal '(:w1 :resize (800 600)) received))))
+
+;;; ========================= end-to-end client dispatch =======================
+;;; The unit test above proves GUI-EVENTS sends flat args to its client hook.
+;;; This test proves a real client (counter's PROCESS-GTK-EVENT) consumes them
+;;; correctly: any list-wrapped DESTRUCTURING-BIND in the client would error
+;;; inside EXPERIMENTAL-RUN, and the test would fail.
+;;;
+;;; EXPERIMENTAL-RUN mutates several global specials (GUI-APP:*LISP-APP*,
+;;; GUI-EVENTS:*CLIENT-FN-PROCESS-EVENT*, COUNTER::*COUNTER*, ...), so bind and
+;;; restore them to keep the test composable with whatever runs before/after.
+(defmacro with-counter-simulation (&body body)
+  "Run BODY with COUNTER's global specials bound, then restore them."
+  (let ((app     (gensym "APP"))
+        (draw    (gensym "DRAW"))
+        (event   (gensym "EVENT"))
+        (menu    (gensym "MENU"))
+        (width   (gensym "WIDTH"))
+        (height  (gensym "HEIGHT"))
+        (title   (gensym "TITLE"))
+        (counter (gensym "COUNTER")))
+    `(let ((,app     gui-app:*lisp-app*)
+           (,draw    gui-drawing:*client-fn-draw-objects*)
+           (,event   gui-events:*client-fn-process-event*)
+           (,menu    gui-window-gtk:*client-fn-menu-bar*)
+           (,width   gui-window-gtk:*initial-window-width*)
+           (,height  gui-window-gtk:*initial-window-height*)
+           (,title   gui-window-gtk:*initial-title*)
+           (,counter counter::*counter*))
+       (unwind-protect
+            (progn ,@body)
+         (setf gui-app:*lisp-app*                        ,app
+               gui-drawing:*client-fn-draw-objects*      ,draw
+               gui-events:*client-fn-process-event*      ,event
+               gui-window-gtk:*client-fn-menu-bar*       ,menu
+               gui-window-gtk:*initial-window-width*     ,width
+               gui-window-gtk:*initial-window-height*    ,height
+               gui-window-gtk:*initial-title*            ,title
+               counter::*counter*                        ,counter)))))
+
+(test counter-experimental-run-returns-zero
+  "End-to-end: two increments, one decrement, one reset -> 0.
+  Guards the flat-args contract between GUI-EVENTS and client handlers: any
+  list-wrapped DESTRUCTURING-BIND in PROCESS-GTK-EVENT would error here."
+  (with-counter-simulation
+      (is (= 0 (counter:experimental-run)))))
 
 ;;; ========================= gui-drawing ======================================
 (test simulate-draw-func-binds-cairo-context
@@ -505,18 +545,6 @@ coordinates computed. Returns (values row c1 c2)."
     (boxes:absolute-coordinates c2)
     (values row c1 c2)))
 
-(defun up-fixture ()
-  "A node-up at (10 20) holding a 40x30 and a 60x50 child, with absolute
-coordinates computed. Returns (values column c1 c2)."
-  (let ((column (boxes:make-node-up 10 20 0 0 "gray"))
-        (c1     (boxes:make-node-down 0 0 40 30 "red"))
-        (c2     (boxes:make-node-down 0 0 60 50 "green")))
-    (boxes:add-children column (list c1 c2))
-    (boxes:absolute-coordinates column)
-    (boxes:absolute-coordinates c1)
-    (boxes:absolute-coordinates c2)
-    (values column c1 c2)))
-
 (defun hovered-nodes (x y &rest nodes)
   "The members of NODES that MOUSE-OVER-P reports for a mouse at (X . Y)."
   (setf (boxes:mouse-position boxes:*model*) (cons x y))
@@ -590,6 +618,18 @@ coordinates computed. Returns (values column c1 c2)."
       (is (null (hovered-nodes 200 200 row c1 c2))))))
 
 ;;; -------------------------------- node-up -----------------------------------
+(defun up-fixture ()
+  "A node-up at (10 20) holding a 40x30 and a 60x50 child, with absolute
+coordinates computed. Returns (values column c1 c2)."
+  (let ((column (boxes:make-node-up 10 20 0 0 "gray"))
+        (c1     (boxes:make-node-down 0 0 40 30 "red"))
+        (c2     (boxes:make-node-down 0 0 60 50 "green")))
+    (boxes:add-children column (list c1 c2))
+    (boxes:absolute-coordinates column)
+    (boxes:absolute-coordinates c1)
+    (boxes:absolute-coordinates c2)
+    (values column c1 c2)))
+
 (test node-up-layout-sizing-and-positions
   "Height is the sum of the children, width the widest; the first child is at the bottom."
   (multiple-value-bind (column c1 c2) (up-fixture)

@@ -4,8 +4,6 @@
 
 ;; (load "~/Programming/Lisp/clops-gui/examples/counter.lisp")
 
-(ql:quickload :clops-gui)
-
 (defpackage #:counter
   (:use #:cl)
   (:import-from :boxes
