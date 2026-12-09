@@ -2,8 +2,6 @@
 
 (in-package #:gui-drawing)
 
-(defparameter *client-fn-draw-objects* nil)
-
 ;;; both %draw-func and simulate-draw-func create context on each call
 ;;; we need to investigate whether it is necessary only on
 ;;; the dimensions change or moving the window
@@ -29,13 +27,13 @@
          (lisp-window (and gui-app:*lisp-app*
                            root-window
                            (gui-app:window-get gui-app:*lisp-app* root-window))))
-    (when (and *client-fn-draw-objects* lisp-window)
-      (funcall *client-fn-draw-objects* lisp-window))))
+    (when (and gui-app:*client* (gui-app:client-draw gui-app:*client*) lisp-window)
+      (funcall (gui-app:client-draw gui-app:*client*) lisp-window))))
 
 (defun simulate-draw-func (window &optional log)
   (check-type window gui-window:lisp-window)
-  (when (null *client-fn-draw-objects*)
-    (error "You forgot to declare drawing function in *client-fn-draw-objects* "))
+  (unless (and gui-app:*client* (gui-app:client-draw gui-app:*client*))
+    (error "You forgot to set the draw function in the GUI client "))
   (let* ((dims (gui-window:dimensions window))
          (width (or (car dims) 150))
          (height (or (cdr dims) 100))
@@ -43,7 +41,7 @@
          (context (cairo:create-context surface)))
     (unwind-protect
          (let ((cairo:*context* context))
-           (funcall *client-fn-draw-objects* window)
+           (funcall (gui-app:client-draw gui-app:*client*) window)
            (when log
              (cairo:surface-write-to-png
               surface

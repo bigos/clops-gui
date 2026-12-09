@@ -196,9 +196,11 @@
     menu))
 
 (defun init (&optional (initial-value 0))
-  (setf gui-drawing:*client-fn-draw-objects*  'counter::draw-window
-        gui-window-gtk:*client-fn-menu-bar*    'counter::menu-bar
-        gui-events:*client-fn-process-event*   'counter::process-gtk-event
+  (setf gui-app:*client*
+        (make-instance 'gui-app:client
+                       :process-event 'counter::process-gtk-event
+                       :draw          'counter::draw-window
+                       :menu-bar      'counter::menu-bar)
         gui-window-gtk:*initial-window-width*  480
         gui-window-gtk:*initial-window-height* 320
         gui-window-gtk:*initial-title*         "Counter"

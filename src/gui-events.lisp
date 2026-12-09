@@ -2,8 +2,6 @@
 
 (in-package #:gui-events)
 
-(defparameter *client-fn-process-event* nil)
-
 ;;; ================================= All defined GUI Events ===========================
 
 (defun de-menu-simple  (lisp-window action-name)           (process-event lisp-window :menu-simple action-name))
@@ -25,6 +23,6 @@
 ;;; ======================= update and view ====================================
 
 (defun process-event (lisp-window event &rest args)
-  (if (null *client-fn-process-event*)
-      (error "implement process-event")
-      (funcall *client-fn-process-event* lisp-window event args)))
+  (if (and gui-app:*client* (gui-app:client-process-event gui-app:*client*))
+      (funcall (gui-app:client-process-event gui-app:*client*) lisp-window event args)
+      (error "GUI client has no process-event function implemented.")))

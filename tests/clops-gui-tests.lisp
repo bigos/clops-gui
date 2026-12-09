@@ -165,11 +165,12 @@ SECONDS. SBCL only."
     (let ((win (make-instance 'gui-window:lisp-window))
           (received nil)
           (buttons-seen-by-client :not-called))
-      (let ((gui-events:*client-fn-process-event*
-              (lambda (w event args)
-                (setf received (list w event args)
-                      buttons-seen-by-client
-                      (gui-app:mouse-buttons gui-app:*lisp-app*)))))
+      (let ((gui-app:*client*
+              (make-instance 'gui-app:client
+                             :process-event (lambda (w event args)
+                                              (setf received (list w event args)
+                                                    buttons-seen-by-client
+                                                    (gui-app:mouse-buttons gui-app:*lisp-app*))))))
         (gui-window-gtk:window-creation-from-simulation :focus-win win)
         (is-true (gui-app:current-focus-window gui-app:*lisp-app* win))
         (gui-app:mouse-button-pressed 1)
@@ -189,9 +190,10 @@ SECONDS. SBCL only."
   (with-fresh-app
     (let ((win (make-instance 'gui-window:lisp-window))
           (received nil))
-      (let ((gui-events:*client-fn-process-event*
-              (lambda (w event args)
-                (setf received (list w event args)))))
+      (let ((gui-app:*client*
+              (make-instance 'gui-app:client
+                             :process-event (lambda (w event args)
+                                              (setf received (list w event args))))))
         (gui-window-gtk:window-creation-from-simulation :focus-win win)
         (gui-window-gtk::window-focus-left win)
         (is (null (gui-app:mouse-buttons gui-app:*lisp-app*)))
@@ -199,11 +201,12 @@ SECONDS. SBCL only."
 
 ;;; ========================= gui-events =======================================
 (test gui-events-dispatches-to-client-hook
-  "Verify gui-events helpers forward structured events to *client-fn-process-event*."
+  "Verify gui-events helpers forward structured events to *client-process-event*."
   (let* ((received nil)
-         (gui-events:*client-fn-process-event*
-           (lambda (win event args)
-             (setf received (list win event args)))))
+         (gui-app:*client*
+           (make-instance 'gui-app:client
+                          :process-event (lambda (win event args)
+                                           (setf received (list win event args))))))
     (gui-events:de-motion :w1 10 20)
     (is (equal '(:w1 :motion (10 20)) received))
 
@@ -239,7 +242,6 @@ SECONDS. SBCL only."
                     t))
     ;; Garbage is rejected
     (signals error (gui-menu:build-menu menu "not a menu item"))))
-
 ;;; ========================= end-to-end client dispatch =======================
 ;;; The unit test above proves GUI-EVENTS sends flat args to its client hook.
 ;;; This test proves a real client (counter's PROCESS-GTK-EVENT) consumes them
@@ -247,36 +249,30 @@ SECONDS. SBCL only."
 ;;; inside EXPERIMENTAL-RUN, and the test would fail.
 ;;;
 ;;; EXPERIMENTAL-RUN mutates several global specials (GUI-APP:*LISP-APP*,
-;;; GUI-EVENTS:*CLIENT-FN-PROCESS-EVENT*, COUNTER::*COUNTER*, ...), so bind and
-;;; restore them to keep the test composable with whatever runs before/after.
+;;; GUI-APP:*CLIENT*, COUNTER::*COUNTER*, ...), so bind and restore them to
+;;; keep the test composable with whatever runs before/after.
 (defmacro with-counter-simulation (&body body)
   "Run BODY with COUNTER's global specials bound, then restore them."
   (let ((app     (gensym "APP"))
-        (draw    (gensym "DRAW"))
-        (event   (gensym "EVENT"))
-        (menu    (gensym "MENU"))
+        (client  (gensym "CLIENT"))
         (width   (gensym "WIDTH"))
         (height  (gensym "HEIGHT"))
         (title   (gensym "TITLE"))
         (counter (gensym "COUNTER")))
     `(let ((,app     gui-app:*lisp-app*)
-           (,draw    gui-drawing:*client-fn-draw-objects*)
-           (,event   gui-events:*client-fn-process-event*)
-           (,menu    gui-window-gtk:*client-fn-menu-bar*)
+           (,client  gui-app:*client*)
            (,width   gui-window-gtk:*initial-window-width*)
            (,height  gui-window-gtk:*initial-window-height*)
            (,title   gui-window-gtk:*initial-title*)
            (,counter counter::*counter*))
        (unwind-protect
             (progn ,@body)
-         (setf gui-app:*lisp-app*                        ,app
-               gui-drawing:*client-fn-draw-objects*      ,draw
-               gui-events:*client-fn-process-event*      ,event
-               gui-window-gtk:*client-fn-menu-bar*       ,menu
-               gui-window-gtk:*initial-window-width*     ,width
-               gui-window-gtk:*initial-window-height*    ,height
-               gui-window-gtk:*initial-title*            ,title
-               counter::*counter*                        ,counter)))))
+         (setf gui-app:*lisp-app*                     ,app
+               gui-app:*client*                       ,client
+               gui-window-gtk:*initial-window-width*  ,width
+               gui-window-gtk:*initial-window-height* ,height
+               gui-window-gtk:*initial-title*         ,title
+               counter::*counter*                     ,counter)))))
 
 (test counter-experimental-run-returns-zero
   "End-to-end: two increments, one decrement, one reset -> 0.
@@ -292,11 +288,12 @@ SECONDS. SBCL only."
     (let ((win (make-instance 'gui-window:lisp-window))
           (drawn-win nil)
           (had-context nil))
-      (let ((gui-drawing:*client-fn-draw-objects*
-              (lambda (w)
-                (setf drawn-win w
-                      had-context (not (null cairo:*context*)))
-                (gui-color:set-rgba "blue"))))
+      (let ((gui-app:*client*
+              (make-instance 'gui-app:client
+                             :draw (lambda (w)
+                                     (setf drawn-win w
+                                           had-context (not (null cairo:*context*)))
+                                     (gui-color:set-rgba "blue")))))
         (gui-window-gtk:window-creation-from-simulation :draw-win win)
         (gui-window:window-resize 200 100 win)
         (gui-window:redraw-canvas win)
@@ -351,10 +348,10 @@ SECONDS. SBCL only."
       (signals error (gui-window:redraw-canvas win)))))
 
 (test simulate-draw-func-requires-draw-hook-and-valid-window
-  "SIMULATE-DRAW-FUNC checks window type and *CLIENT-FN-DRAW-OBJECTS*."
+  "SIMULATE-DRAW-FUNC checks window type and *CLIENT* draw hook."
   (with-fresh-app
     (let ((win (make-instance 'gui-window:lisp-window))
-          (gui-drawing:*client-fn-draw-objects* nil))
+          (gui-app:*client* nil))
       (gui-window-gtk:window-creation-from-simulation :hook-win win)
       (signals type-error (gui-drawing:simulate-draw-func :not-a-lisp-window))
       (signals error (gui-drawing:simulate-draw-func win)))))

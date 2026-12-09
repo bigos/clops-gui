@@ -1,18 +1,11 @@
 (declaim (optimize (speed 0) (safety 3) (debug 3)))
 
-;; (ql:quickload :clops-gui)
-
 (in-package #:gui-window-gtk)
 
 (defparameter *timeout-period* 1000)
 (defparameter *initial-window-width* 400)
 (defparameter *initial-window-height* 200)
-(defparameter *client-fn-menu-bar* nil)
 (defparameter *initial-title* "change me")
-(defparameter *client-fn-open-file* nil)
-(defparameter *client-fn-cancel-open-file* nil)
-(defparameter *client-fn-save-file* nil)
-(defparameter *client-fn-cancel-save-file* nil)
 
 ;; =========================== dialogs =========================================
 (defun selected-value (selected-file-path) (cons :selected selected-file-path))
@@ -28,15 +21,13 @@
     (handler-case
         (let ((file (gtk4:file-dialog-save-finish dialog result)))
           (format *debug-io* "~&[gui-window-gtk] Selected ~S~%" (gio:file-uri file))
-          (when *client-fn-save-file*
-            (funcall *client-fn-save-file* (selected-value (gio:file-uri file)))))
+          (when (and gui-app:*client* (gui-app:client-save-file gui-app:*client*))
+            (funcall (gui-app:client-save-file gui-app:*client*) (selected-value (gio:file-uri file)))))
       (error (se)
         (format *debug-io* "~&[gui-window-gtk] We had error ~S~%" se)
-        (when *client-fn-cancel-save-file*
-          (funcall *client-fn-cancel-save-file* (closed-value)))))))
+        (when (and gui-app:*client* (gui-app:client-cancel-save gui-app:*client*))
+          (funcall (gui-app:client-cancel-save gui-app:*client*) (closed-value)))))))
 
-;;; TODO add filters
-;; https://docs.gtk.org/gtk4/method.FileDialog.save.html
 (defun present-file-save-dialog (&key title initial-folder initial-file)
   (format *debug-io* "~&[gui-window-gtk] Running save dialog title ~S, folder ~S, file ~S~%"
           title initial-folder initial-file)
@@ -63,12 +54,12 @@
     (handler-case
         (let ((file (gtk4:file-dialog-open-finish dialog result)))
           (format *debug-io* "~&[gui-window-gtk] Result of file ~S~%" (gio:file-uri file))
-          (when *client-fn-open-file*
-            (funcall *client-fn-open-file* (selected-value (gio:file-uri file)))))
+          (when (and gui-app:*client* (gui-app:client-open-file gui-app:*client*))
+            (funcall (gui-app:client-open-file gui-app:*client*) (selected-value (gio:file-uri file)))))
       (error (se)
         (declare (ignore se))
-        (when *client-fn-cancel-open-file*
-          (funcall *client-fn-cancel-open-file* (closed-value)))))))
+        (when (and gui-app:*client* (gui-app:client-cancel-open gui-app:*client*))
+          (funcall (gui-app:client-cancel-open gui-app:*client*) (closed-value)))))))
 
 (defun present-file-open-dialog (&key title initial-folder)
   (format *debug-io* "~&[gui-window-gtk] Running file dialog open~%")
@@ -89,8 +80,6 @@
     (setf (gtk4:window-modal-p dialog) t)
     (when app
       (setf (gtk4:window-transient-for dialog) (gtk4:application-active-window app)))
-    ;; I spent some time trying to fix the ugliness of the dialog,
-    ;; but it seems to be a problem that only shows on one machine
     (gtk4:window-present dialog)))
 
 (defun about-dialog (data)
@@ -145,9 +134,6 @@
 
 ;; ============================ events =========================================
 (defun window-focus-left (lisp-window)
-  "Called when the window loses keyboard focus. Forget the focused window and any
-held mouse buttons, because their release events may never reach us, then tell
-the client. The reset happens first so the client sees a consistent state."
   (when gui-app:*lisp-app*
     (setf (gui-app:current-focus gui-app:*lisp-app*) nil))
   (gui-app:mouse-buttons-clear)
@@ -174,7 +160,6 @@ the client. The reset happens first so the client sees a consistent state."
                     (apply #'gui-events:de-key-released
                            (cons lisp-window (translate-key-args args)))))
 
-    ;; for some reason enter and leave are not reliable and I need to add window as in key-pressed to some events
     (gtk4:connect focus-controller "enter"
                   (lambda (e &rest args)
                     (declare (ignore e args))
@@ -203,7 +188,6 @@ the client. The reset happens first so the client sees a consistent state."
 (defun canvas-events (canvas lisp-window)
   (let ((motion-controller (gtk4:make-event-controller-motion)))
     (gtk4:widget-add-controller canvas motion-controller)
-
     (gtk4:connect motion-controller "motion"
                   (lambda (e &rest args)
                     (declare (ignore e))
@@ -233,7 +217,6 @@ the client. The reset happens first so the client sees a consistent state."
                                current-button
                                (nth 1 args)
                                (nth 2 args))))))
-    ;; make gesture click listen to other mouse buttons as well
     (setf (gtk4:gesture-single-button gesture-click-controller) 0)
     (gtk4:widget-add-controller canvas gesture-click-controller)
 
@@ -244,7 +227,6 @@ the client. The reset happens first so the client sees a consistent state."
                   (lambda (event &rest args)
                     (funcall click-fn event args #'gui-events:de-released))))
 
-  ;; for some reason resize signal does not work without notify
   (gtk4:connect canvas "notify"
                 (lambda (widget &rest args)
                   (declare (ignore widget args))))
@@ -254,23 +236,13 @@ the client. The reset happens first so the client sees a consistent state."
                   (declare (ignore widget))
                   (gui-events:de-resize lisp-window (first args) (second args)))))
 
-;; =============================================================================
-;; If you do want true per-window menu bars rather than a shared application
-;; menubar, check whether gtk4:make-popover-menu-bar is bound in your cl-gtk4
-;; environment and append it to box before canvas.
 (defun new-window-for-app (app window-title window-menu-fn lisp-window)
   (let ((window (gtk4:make-application-window :application app))
-        ;; allow for the global window-menu-fn to be nil
-        ;; making possible windows with different menus
-        (menu (when window-menu-fn
+        (menu (when (and gui-app:*client* window-menu-fn)
                 (funcall window-menu-fn app lisp-window))))
     (gtk4:application-add-window app window)
 
     (when menu
-      ;; this is only for F10 menu
-      ;; aaargh!!! looks like the menu problem is an accessibility feature
-      ;; https://discourse.gnome.org/t/is-it-possible-to-disable-menu-focus/17928/6
-      ;; is_sensitive was promising, but I did not find the way to use it with gir
       (setf (gtk4:window-handle-menubar-accel-p window) nil)
       (unless (gtk4:application-menubar app)
         (setf (gtk4:application-menubar app) menu))
@@ -289,7 +261,6 @@ the client. The reset happens first so the client sees a consistent state."
                                                          (cffi:null-pointer)
                                                          (cffi:null-pointer)))
         (canvas-events canvas lisp-window)
-        ;; looks like using menu make menu steal the focus
         (gtk4:widget-grab-focus canvas)
         (gtk4:box-append box canvas)
         (setf (gui-window:gir-canvas lisp-window) canvas))
@@ -309,7 +280,6 @@ the client. The reset happens first so the client sees a consistent state."
       (let ((new-gtk4-window (new-window-for-app gtk4-app window-title window-menu-fn lisp-window)))
         (setf (gui-window:gir-window lisp-window) new-gtk4-window)
         (setf (gethash (gui-window:window-hkey new-gtk4-window) (gui-app:windows lisp-app)) lisp-window))
-      ;; we still need better way of creating simulated windows
       (let ((new-sim-window window-title))
         (setf (gui-window:gir-window lisp-window) new-sim-window)
         (setf (gethash (gui-window:window-hkey new-sim-window) (gui-app:windows lisp-app)) lisp-window))))
@@ -351,10 +321,11 @@ the client. The reset happens first so the client sees a consistent state."
   (let ((app (gtk4:make-application :application-id "org.bigos.gtk4-example.better-menu"
                                     :flags gio:+application-flags-flags-none+)))
     (setf gui-app:*lisp-app* (gui-app:make-lisp-app app))
-    (window-creation-from-main app *initial-title* *client-fn-menu-bar* lisp-window)
+    (window-creation-from-main app *initial-title*
+                               (and gui-app:*client* (gui-app:client-menu-bar gui-app:*client*))
+                               lisp-window)
 
     (let ((status (gtk4:application-run app nil)))
-      ;; cleanup on quitting
       (gobj:object-unref app)
       (setf gui-app:*lisp-app* nil)
       status)))

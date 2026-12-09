@@ -4,6 +4,19 @@
 
 (defparameter *lisp-app* nil)
 
+;;; ========================== client protocol =================================
+(defclass/std client ()
+  ((process-event :documentation "Function of (window event &rest args) to dispatch GUI events.")
+   (draw          :documentation "Function of (window) to draw the canvas.")
+   (menu-bar      :documentation "Function of (app lisp-window) to build the menu.")
+   (open-file     :documentation "Function of (value) when a file is selected.")
+   (cancel-open   :documentation "Function of (value) when open dialog is cancelled.")
+   (save-file     :documentation "Function of (value) when a save path is selected.")
+   (cancel-save   :documentation "Function of (value) when save dialog is cancelled.")))
+
+(defparameter *client* nil
+  "The active client object providing callbacks for the GUI.")
+
 ;;; ========================== windows =========================================
 
 (defclass/std lisp-app ()
