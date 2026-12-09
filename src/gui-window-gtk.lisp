@@ -150,9 +150,37 @@
                         collect modname)))))
 
 ;; ============================ events =========================================
-(defun window-focus-left (lisp-window)
+(defun %set-current-focus (lisp-window)
   (when gui-app:*lisp-app*
-    (setf (gui-app:current-focus gui-app:*lisp-app*) nil))
+    (setf (gui-app:current-focus gui-app:*lisp-app*) lisp-window)))
+
+(defun %note-motion (lisp-window x y)
+  (when gui-app:*lisp-app*
+    (setf (gui-app:mouse-coordinates gui-app:*lisp-app*) (cons x y)
+          (gui-app:current-motion gui-app:*lisp-app*) lisp-window))
+  (gui-events:de-motion lisp-window x y))
+
+(defun %note-motion-enter (lisp-window x y)
+  (when gui-app:*lisp-app*
+    (gui-app:mouse-motion-enter lisp-window x y))
+  (gui-events:de-motion-enter lisp-window x y))
+
+(defun %note-motion-leave (lisp-window)
+  (gui-app:mouse-motion-leave)
+  (gui-events:de-motion-leave lisp-window))
+
+(defun %note-button-pressed (lisp-window button x y)
+  (when gui-app:*lisp-app*
+    (gui-app:mouse-button-pressed button))
+  (gui-events:de-pressed lisp-window button x y))
+
+(defun %note-button-released (lisp-window button x y)
+  (when gui-app:*lisp-app*
+    (gui-app:mouse-button-released button))
+  (gui-events:de-released lisp-window button x y))
+
+(defun window-focus-left (lisp-window)
+  (%set-current-focus nil)
   (gui-app:mouse-buttons-clear)
   (gui-events:de-focus-leave lisp-window))
 
@@ -166,8 +194,7 @@
     (gtk4:connect key-controller "key-pressed"
                   (lambda (e &rest args)
                     (declare (ignore e))
-                    (when gui-app:*lisp-app*
-                      (setf (gui-app:current-focus gui-app:*lisp-app*) window))
+                    (%set-current-focus lisp-window)
                     (apply #'gui-events:de-key-pressed
                            (cons lisp-window (translate-key-args args)))))
 
@@ -180,8 +207,7 @@
     (gtk4:connect focus-controller "enter"
                   (lambda (e &rest args)
                     (declare (ignore e args))
-                    (when gui-app:*lisp-app*
-                      (setf (gui-app:current-focus gui-app:*lisp-app*) window))
+                    (%set-current-focus lisp-window)
                     (gui-events:de-focus-enter lisp-window)))
 
     (gtk4:connect focus-controller "leave"
@@ -208,15 +234,15 @@
     (gtk4:connect motion-controller "motion"
                   (lambda (e &rest args)
                     (declare (ignore e))
-                    (apply #'gui-events:de-motion (cons lisp-window args))))
+                    (apply #'%note-motion (cons lisp-window args))))
     (gtk4:connect motion-controller "enter"
                   (lambda (e &rest args)
                     (declare (ignore e))
-                    (apply #'gui-events:de-motion-enter (cons lisp-window args))))
+                    (apply #'%note-motion-enter (cons lisp-window args))))
     (gtk4:connect motion-controller "leave"
                   (lambda (e &rest args)
-                    (declare (ignore e))
-                    (apply #'gui-events:de-motion-leave (cons lisp-window args)))))
+                    (declare (ignore e args))
+                    (%note-motion-leave lisp-window))))
 
   (let ((scroll-controller (gtk4:make-event-controller-scroll
                             :flags gtk4:+event-controller-scroll-flags-vertical+)))
@@ -227,9 +253,9 @@
                     (apply #'gui-events:de-scroll (cons lisp-window args)))))
 
   (let ((gesture-click-controller (gtk4:make-gesture-click))
-        (click-fn (lambda (event args click-de-fn)
+        (click-fn (lambda (event args click-fn)
                     (let ((current-button (gtk4:gesture-single-current-button event)))
-                      (funcall click-de-fn
+                      (funcall click-fn
                                lisp-window
                                current-button
                                (nth 1 args)
@@ -239,10 +265,10 @@
 
     (gtk4:connect gesture-click-controller "pressed"
                   (lambda (event &rest args)
-                    (funcall click-fn event args #'gui-events:de-pressed)))
+                    (funcall click-fn event args #'%note-button-pressed)))
     (gtk4:connect gesture-click-controller "released"
                   (lambda (event &rest args)
-                    (funcall click-fn event args #'gui-events:de-released))))
+                    (funcall click-fn event args #'%note-button-released))))
 
   (gtk4:connect canvas "notify"
                 (lambda (widget &rest args)
