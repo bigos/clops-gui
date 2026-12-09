@@ -252,11 +252,11 @@ SECONDS. SBCL only."
                counter::*counter*                        ,counter)))))
 
 (test counter-experimental-run-returns-zero
-  "End-to-end: two increments, one decrement, one reset -> 0.
+      "End-to-end: two increments, one decrement, one reset -> 0.
   Guards the flat-args contract between GUI-EVENTS and client handlers: any
   list-wrapped DESTRUCTURING-BIND in PROCESS-GTK-EVENT would error here."
-  (with-counter-simulation
-      (is (= 0 (counter:experimental-run)))))
+      (with-counter-simulation
+          (is (= 0 (counter:experimental-run)))))
 
 ;;; ========================= gui-drawing ======================================
 (test simulate-draw-func-binds-cairo-context
