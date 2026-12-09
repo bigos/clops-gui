@@ -114,15 +114,7 @@
     (when key
       (gethash key (windows app)))))
 
-(defun %window-assert (window)
-  (assert (or (typep window 'gir::object-instance)
-              (typep window 'sb-sys:system-area-pointer)
-              (typep window 'symbol))
-          (window)
-          "Unsupported window identifier ~S" window))
-
 (defmethod window-remove ((app lisp-app) (window t))
-  (%window-assert window)
   (let ((key (%safe-window-hkey window)))
     (if (and key (remhash key (windows app)))
         (progn
