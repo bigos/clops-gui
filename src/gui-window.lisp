@@ -2,6 +2,7 @@
   (:use #:cl)
   (:import-from :serapeum #:~>)
   (:import-from :defclass-std #:defclass/std)
+  (:import-from :gui-app #:window-hkey)
   (:export
    #:add-child
    #:all-widgets
@@ -13,7 +14,6 @@
    #:lisp-window
    #:redraw-canvas
    #:steal-focus
-   #:window-hkey
    #:window-resize))
 
 (in-package #:gui-window)
@@ -40,7 +40,8 @@
                          (gui-app:window-get gui-app:*lisp-app* (gir-window window)))))
        (unless sim-win
          (error "No simulated window registered for key ~S" (gir-window window)))
-       (gui-drawing:simulate-draw-func sim-win log)))
+       ;; Use uiop:symbol-call to avoid a compile-time circular dependency
+       (uiop:symbol-call :gui-drawing :simulate-draw-func sim-win log)))
     (t
      (let ((canvas (or (gir-canvas window)
                        (serapeum:~> window gir-window gtk4:widget-first-child gtk4:widget-first-child))))
@@ -53,6 +54,7 @@
     (when app-win
       (setf (dimensions app-win) (cons w h)))))
 
+;;; Implement the generic function from GUI-APP
 (defmethod window-hkey ((window gir::object-instance))
   (cffi:pointer-address (gir::this-of window)))
 

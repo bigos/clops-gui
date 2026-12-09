@@ -12,10 +12,10 @@
                 ((:file "packages")
                  (:file "bigos-macros")
                  (:file "gui-color")
+                 (:file "gui-app")        ; Moved up to break the cycle
                  (:file "gui-window")     ; Moved up
-                 (:file "gui-app")        ; Moved up
-                 (:file "gui-events")
                  (:file "gui-drawing")
+                 (:file "gui-events")
                  (:file "gui-menu")
                  (:file "gui-window-gtk")
                  (:file "boxes"))))

@@ -31,6 +31,7 @@
    #:mouse-motion-enter
    #:mouse-motion-leave
    #:window-get
+   #:window-hkey
    #:window-remove
    #:windows))
 
@@ -73,6 +74,10 @@
    (mouse-buttons
     :documentation "List of the mouse buttons currently held, most recently pressed first. Each button appears at most once.")))
 
+;;; Abstract window-hkey so GUI-APP doesn't compile-time depend on GUI-WINDOW
+(defgeneric window-hkey (window)
+  (:documentation "Returns a unique key for WINDOW (symbol, pointer, etc)."))
+
 (defun make-lisp-app (&optional gtk4-app)
   (make-instance 'lisp-app :gtk4-app gtk4-app))
 
@@ -82,7 +87,7 @@
 
 (defun %safe-window-hkey (window)
   (when window
-    (gui-window:window-hkey window)))
+    (window-hkey window)))
 
 (defun all-windows (&optional (app *lisp-app*))
   (when app
