@@ -37,7 +37,8 @@ Load the counter example and call =(counter:main)= (or =(counter:experimental-ru
   (counter:main)
 #+end_src
 
-The counter responds to mouse clicks on the Plus and Minus boxes.
+The counter responds to mouse clicks on the Plus and Minus buttons, mouse wheel
+scrolling, keyboard shortcuts, and menu actions.
 
 ** Installation
 
@@ -96,8 +97,8 @@ In =~/.config/common-lisp/source-registry.conf.d/=:
 #+end_src
 
 ** Testing
-Run the headless test suite via =tests/terminal-test-loader.lisp= or directly in
-SBCL:
+Run the headless test suite via =tests/run-tests.sh= /
+=tests/terminal-test-loader.lisp=, or directly in SBCL:
 
 #+begin_src lisp
   (ql:quickload :clops-gui/tests)
@@ -106,24 +107,31 @@ SBCL:
 
 ** Project structure
 - =clops-gui.asd=: ASDF system definitions for =:clops-gui= and =:clops-gui/tests=.
-- =src/=: Package definitions (=packages.lisp=), macros (=bigos-macros.lisp=),
-  layout/rendering nodes (=boxes.lisp=), app/window/event/menu/color/drawing
-  modules (=gui-app.lisp=, =gui-window.lisp=, =gui-window-gtk.lisp=,
-  =gui-events.lisp=, =gui-menu.lisp=, =gui-color.lisp=, =gui-drawing.lisp=).
-- =examples/=: Standalone script (=counter.lisp=) with interactive =(main)= and
-  simulated =(experimental-run)= entry points.
-- =tests/=: FiveAM headless test suite (=clops-gui-tests.lisp=) and batch
-  runner (=terminal-test-loader.lisp=).
+- =src/=: Macros (=bigos-macros.lisp=), color helpers (=gui-color.lisp=),
+  application and client protocol (=gui-app.lisp=), window abstraction
+  (=gui-window.lisp=), Cairo drawing and simulation (=gui-drawing.lisp=),
+  event dispatch (=gui-events.lisp=), GIO menus (=gui-menu.lisp=), GTK4 window
+  and event wiring (=gui-window-gtk.lisp=), and layout/rendering nodes
+  (=boxes.lisp=). Each file defines its own package.
+- =examples/=: Standalone scripts (=counter.lisp=, =moving-boxes.lisp=) with
+  interactive =(main)= and simulated =(experimental-run)= entry points.
+- =tests/=: Test package (=package.lisp=), FiveAM headless test suite
+  (=clops-gui-tests.lisp=), batch loader (=terminal-test-loader.lisp=), and
+  shell runner (=run-tests.sh=).
 
 ** Architecture overview
-- *App & window state*: =gui-app:*lisp-app*= holds registered windows, focus/motion
-  state, mouse coordinates, and held mouse buttons. Each =gui-window:lisp-window=
+- *App & client state*: =gui-app:*lisp-app*= holds registered windows,
+  focus/motion state, mouse coordinates, and held mouse buttons.
+  =gui-app:*client*= holds a =gui-app:client= instance whose callback slots
+  (=process-event=, =draw=, =menu-bar=, =open-file=, =cancel-open=, =save-file=,
+  =cancel-save=) connect the GUI to client code. Each =gui-window:lisp-window=
   wraps either a live GTK4 window/canvas or a simulated keyword key.
 - *Events*: =gui-events= provides =de-*= dispatch helpers that route events
-  through =*client-fn-process-event*=.
+  through =(gui-app:client-process-event gui-app:*client*)=.
 - *Drawing & simulation*: =gui-drawing= binds =cairo:*context*= and calls
-  =*client-fn-draw-objects*=. =simulate-draw-func= renders onto an offscreen
-  Cairo image surface (optionally writing a PNG) without starting GTK.
+  =(gui-app:client-draw gui-app:*client*)=. =simulate-draw-func= renders onto
+  an offscreen Cairo image surface (optionally writing a PNG) without starting
+  GTK.
 
 ** Layout & text nodes (=boxes=)
 - Directional containers (=node-right=, =node-left=, =node-down=, =node-up=)
