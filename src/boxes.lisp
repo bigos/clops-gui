@@ -510,6 +510,7 @@
   parent)
 
 ;;; --- inspectors -------------------------------------------------------------
+;;; --- inspectors -------------------------------------------------------------
 (defun print-object-inner (obj stream)
   (print-unreadable-object (obj stream :type t :identity t)
     #+sbcl
@@ -519,9 +520,9 @@
                   collect (cons slot-name
                                 (if (slot-boundp obj slot-name)
                                     (format nil "~S" (slot-value obj slot-name))
-                                    (format nil "---unbound---")))))
+                                    "---unbound---"))))
     #-sbcl
-    (format stream "~S" obj)))
+    (format stream "~S" (type-of obj))))
 
 (defmethod print-object ((obj box) stream)
   (print-unreadable-object (obj stream :type t :identity t)
