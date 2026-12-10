@@ -510,7 +510,6 @@
   parent)
 
 ;;; --- inspectors -------------------------------------------------------------
-;;; --- inspectors -------------------------------------------------------------
 (defun print-object-inner (obj stream)
   (print-unreadable-object (obj stream :type t :identity t)
     #+sbcl
