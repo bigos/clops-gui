@@ -469,6 +469,54 @@ SECONDS. SBCL only."
     (is-false (boxes:mouse-over-p c1))
     (is-false (boxes:mouse-over-p row))))
 
+(test node-right-layout-and-hit-testing
+  "Verify node-right stacks children left-to-right and hits deepest hovered box."
+  (let* ((boxes:*model* (boxes:make-model))
+         (row (boxes:make-node-right 10 20 0 0 "gray"))
+         (c1 (boxes:make-node-down 0 0 30 20 "red"))
+         (c2 (boxes:make-node-down 0 0 50 40 "green"))
+         (c3 (boxes:make-node-down 0 0 20 10 "blue")))
+    (boxes:add-children row (list c1 c2 c3))
+    (is (= 100 (boxes:width row)))
+    (is (= 40 (boxes:height row)))
+    (is (equal '(0 30 80)
+               (mapcar (lambda (c) (boxes:x (boxes:coordinates-relative c)))
+                       (list c1 c2 c3))))
+    (boxes:absolute-coordinates row)
+    (boxes:absolute-coordinates c1)
+    (boxes:absolute-coordinates c2)
+    (boxes:absolute-coordinates c3)
+    (is (equal (list c1) (hovered-nodes 20 30 row c1 c2 c3)))
+    (is (equal (list c2) (hovered-nodes 50 40 row c1 c2 c3)))
+    (is (equal (list c3) (hovered-nodes 95 25 row c1 c2 c3)))
+    ;; Below c3 inside row
+    (is (equal (list row) (hovered-nodes 95 50 row c1 c2 c3)))
+    (is (null (hovered-nodes 200 200 row c1 c2 c3)))))
+
+(test node-down-layout-and-hit-testing
+  "Verify node-down stacks children top-to-bottom and hits deepest hovered box."
+  (let* ((boxes:*model* (boxes:make-model))
+         (col (boxes:make-node-down 10 20 0 0 "gray"))
+         (c1 (boxes:make-node-right 0 0 30 20 "red"))
+         (c2 (boxes:make-node-right 0 0 50 40 "green"))
+         (c3 (boxes:make-node-right 0 0 25 15 "blue")))
+    (boxes:add-children col (list c1 c2 c3))
+    (is (= 50 (boxes:width col)))
+    (is (= 75 (boxes:height col)))
+    (is (equal '(0 20 60)
+               (mapcar (lambda (c) (boxes:y (boxes:coordinates-relative c)))
+                       (list c1 c2 c3))))
+    (boxes:absolute-coordinates col)
+    (boxes:absolute-coordinates c1)
+    (boxes:absolute-coordinates c2)
+    (boxes:absolute-coordinates c3)
+    (is (equal (list c1) (hovered-nodes 20 30 col c1 c2 c3)))
+    (is (equal (list c2) (hovered-nodes 40 50 col c1 c2 c3)))
+    (is (equal (list c3) (hovered-nodes 20 85 col c1 c2 c3)))
+    ;; Right of c3 inside col
+    (is (equal (list col) (hovered-nodes 40 85 col c1 c2 c3)))
+    (is (null (hovered-nodes 200 200 col c1 c2 c3)))))
+
 ;;; ========================= boxes string-in-width ============================
 ;;; STRING-IN-WIDTH returns (values text width height): the leading part of TEXT
 ;;; that fits in BOX-WIDTH minus a 16px margin, plus its measured size. Widths
