@@ -435,6 +435,3 @@
       (gobj:object-unref app)
       (setf gui-app:*lisp-app* nil)
       status)))
-```[cite: 5, 6]
-
-Once you load this into `clops-gui` and verify how `gdk:clipboard-set` / `gdk:clipboard-read-text-async` behave in your image, we can wire up selection tracking, selection highlighting, `Ctrl-a`/`c`/`x`/`v`, and Backspace/Delete replacement in `basic-editor`.
