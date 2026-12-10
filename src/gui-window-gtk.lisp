@@ -9,6 +9,8 @@
    #:*initial-window-height*
    #:*initial-window-width*
    #:*timeout-period*
+   #:clipboard-set-text
+   #:clipboard-read-text
    #:close-all-windows-and-quit
    #:present-about-dialog
    #:present-file-open-dialog
@@ -24,9 +26,70 @@
 (defparameter *initial-window-height* 200)
 (defparameter *initial-title* "change me")
 
+;; =========================== clipboard =======================================
+(defvar *%clipboard-read-callbacks* (make-hash-table :test #'eql))
+(defvar *%clipboard-read-counter* 0)
+
+(defun %register-clipboard-callback (fn)
+  (let ((id (incf *%clipboard-read-counter*)))
+    (setf (gethash id *%clipboard-read-callbacks*) fn)
+    id))
+
+(defun %pop-clipboard-callback (id)
+  (let ((fn (gethash id *%clipboard-read-callbacks*)))
+    (remhash id *%clipboard-read-callbacks*)
+    fn))
+
+(defun %active-gtk-clipboard ()
+  (let* ((app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*)))
+         (win (and app (gtk4:application-active-window app)))
+         (display (and win (gtk4:widget-display win))))
+    (when display
+      (gdk:display-clipboard display))))
+
+(defun clipboard-set-text (text)
+  (check-type text string)
+  (let ((cb (%active-gtk-clipboard)))
+    (when cb
+      (let ((gv (gir::make-gvalue "gchararray")))
+        (unwind-protect
+             (progn
+               (gir::gvalue-set gv text)
+               (gdk:clipboard-set cb gv))
+          (gir::gvalue-free gv))))
+    text))
+
+(cffi:defcallback %clipboard-read-text-cb :void ((source-object :pointer)
+                                                (res :pointer)
+                                                (user-data :pointer))
+  (let* ((id (cffi:pointer-address user-data))
+         (fn (%pop-clipboard-callback id)))
+    (when fn
+      (handler-case
+          (let* ((cb (gobj:pointer-object source-object 'gdk:clipboard))
+                 (result (gobj:pointer-object res 'gio:async-result))
+                 (text (gdk:clipboard-read-text-finish cb result)))
+            (funcall fn text))
+        (error (err)
+          (format *debug-io* "~&[gui-window-gtk] Clipboard read error: ~S~%" err)
+          (funcall fn nil))))))
+
+(defun clipboard-read-text (on-text)
+  (check-type on-text function)
+  (let ((cb (%active-gtk-clipboard)))
+    (if cb
+        (let* ((id (%register-clipboard-callback on-text))
+               (user-data (cffi:make-pointer id)))
+          (gdk:clipboard-read-text-async
+           cb
+           (cffi:null-pointer)
+           (cffi:callback %clipboard-read-text-cb)
+           user-data))
+        (funcall on-text nil))))
+
 ;; =========================== dialogs =========================================
 (defun selected-value (selected-file-path) (cons :selected selected-file-path))
-(defun closed-value ()                     (cons :cancelled nil)) ; <-- CHANGED
+(defun closed-value ()                     (cons :cancelled nil))
 
 (cffi:defcallback %save-func :void ((source-object :pointer)
                                     (res :pointer)
@@ -241,7 +304,7 @@
                     (apply #'%note-motion-enter (cons lisp-window args))))
     (gtk4:connect motion-controller "leave"
                   (lambda (e &rest args)
-                    (declare (ignore e args))
+                    (declare (ignore e))
                     (%note-motion-leave lisp-window))))
 
   (let ((scroll-controller (gtk4:make-event-controller-scroll
@@ -372,3 +435,6 @@
       (gobj:object-unref app)
       (setf gui-app:*lisp-app* nil)
       status)))
+```[cite: 5, 6]
+
+Once you load this into `clops-gui` and verify how `gdk:clipboard-set` / `gdk:clipboard-read-text-async` behave in your image, we can wire up selection tracking, selection highlighting, `Ctrl-a`/`c`/`x`/`v`, and Backspace/Delete replacement in `basic-editor`.
