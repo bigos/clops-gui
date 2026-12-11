@@ -147,7 +147,7 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
                   (when rects
                     (setf (active-damage-rects window) rects))
                   (gtk4:widget-queue-draw canvas))
-             (setf (active-damage-rects window) prev-active)))))))
+             (setf (active-damage-rects window) prev-active))))))))
 
 (defmethod window-resize (w h win)
   (let ((app-win (and gui-app:*lisp-app*
