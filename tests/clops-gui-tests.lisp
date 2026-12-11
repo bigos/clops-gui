@@ -3,7 +3,6 @@
 ;;; The example scripts are user-facing sample code, not ASDF components, so
 ;;; load them here to make their event-handling paths available to the
 ;;; end-to-end tests below. LOAD (rather than ASDF components) keeps examples/
-;;; decoupled from the test system[cite: 3].
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (load (asdf:system-relative-pathname :clops-gui "examples/counter.lisp"))
   (load (asdf:system-relative-pathname :clops-gui "examples/moving-boxes.lisp")))

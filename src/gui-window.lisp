@@ -33,22 +33,51 @@
                 :documentation "All generations of widgets that eventually lead to the window")))
 
 ;;; ========================== window manipulation =============================
-(defmethod redraw-canvas ((window lisp-window) &optional log)
-  (etypecase (gir-window window)
-    (null
-     nil)
-    (keyword
-     (let ((sim-win (and gui-app:*lisp-app*
-                         (gui-app:window-get gui-app:*lisp-app* (gir-window window)))))
-       (unless sim-win
-         (error "No simulated window registered for key ~S" (gir-window window)))
-       ;; Use uiop:symbol-call to avoid a compile-time circular dependency
-       (uiop:symbol-call :gui-drawing :simulate-draw-func sim-win log)))
-    (t
-     (let ((canvas (or (gir-canvas window)
-                       (serapeum:~> window gir-window gtk4:widget-first-child gtk4:widget-first-child))))
-       (when canvas
-         (gtk4:widget-queue-draw canvas))))))
+(defun %normalize-damage-rect (rect)
+  "Normalize RECT (a plist (:x ... :y ... :w ... :h ...) or list (x y w h))
+into a plist (:x X :y Y :w W :h H) with numeric values, or return NIL if invalid."
+  (cond
+    ((and (listp rect) (getf rect :x))
+     (let ((x (getf rect :x))
+           (y (getf rect :y))
+           (w (getf rect :w))
+           (h (getf rect :h)))
+       (when (and (realp x) (realp y) (realp w) (realp h)
+                  (> w 0) (> h 0))
+         (list :x x :y y :w w :h h))))
+    ((and (listp rect) (= (length rect) 4))
+     (destructuring-bind (x y w h) rect
+       (when (and (realp x) (realp y) (realp w) (realp h)
+                  (> w 0) (> h 0))
+         (list :x x :y y :w w :h h))))
+    (t nil)))
+
+(defun %normalize-damage-rects (damage-rects)
+  (when damage-rects
+    (loop for r in damage-rects
+          for norm = (%normalize-damage-rect r)
+          when norm collect norm)))
+
+(defmethod redraw-canvas ((window lisp-window) &optional log &key damage-rects)
+  (let ((rects (%normalize-damage-rects damage-rects)))
+    (etypecase (gir-window window)
+      (null
+       nil)
+      (keyword
+       (let ((sim-win (and gui-app:*lisp-app*
+                           (gui-app:window-get gui-app:*lisp-app* (gir-window window)))))
+         (unless sim-win
+           (error "No simulated window registered for key ~S" (gir-window window)))
+         ;; Use uiop:symbol-call to avoid a compile-time circular dependency.
+         ;; Pass rects when present while keeping 2-arg compatibility.
+         (if rects
+             (uiop:symbol-call :gui-drawing :simulate-draw-func sim-win log :damage-rects rects)
+             (uiop:symbol-call :gui-drawing :simulate-draw-func sim-win log))))
+      (t
+       (let ((canvas (or (gir-canvas window)
+                         (serapeum:~> window gir-window gtk4:widget-first-child gtk4:widget-first-child))))
+         (when canvas
+           (gtk4:widget-queue-draw canvas)))))))
 
 (defmethod window-resize (w h win)
   (let ((app-win (and gui-app:*lisp-app*
