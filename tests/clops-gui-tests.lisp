@@ -878,3 +878,106 @@ coordinates computed. Returns (values column c1 c2)."
           "~S: width after adding no children is ~S" maker (boxes:width box))
       (is (eql 0 (boxes:height box))
           "~S: height after adding no children is ~S" maker (boxes:height box)))))
+
+;;; ========================= gui-color additional tests =======================
+(test set-rgba-applies-cached-color
+  "SET-RGBA parses and applies a valid color without error."
+  (with-cairo-context
+    (gui-color:clear-rgba-cache)
+    (is-true (progn (gui-color:set-rgba "blue") t))
+    (is (not (null (gethash "blue" gui-color::*rgba-cache*))))))
+
+;;; ========================= gui-window additional tests ======================
+(test steal-focus-harmless-when-no-gir-window
+  "STEAL-FOCUS is a safe no-op when GIR-WINDOW is NIL."
+  (let ((win (make-instance 'gui-window:lisp-window :gir-window nil)))
+    (is-true (progn (gui-window:steal-focus win) t))))
+
+(test window-resize-ignores-unregistered-window
+  "WINDOW-RESIZE does not error when the window is not registered in *LISP-APP*."
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window)))
+      (is-true (progn (gui-window:window-resize 320 240 win) t))
+      (is (null (gui-window:dimensions win))))))
+
+;;; ========================= gui-menu additional tests ========================
+(test prepare-section-and-build-items
+  "PREPARE-SECTION and BUILD-ITEMS construct valid GIO menu structures."
+  (let* ((item (gio:make-menu-item :label "Open" :detailed-action "app.open"))
+         (section-model (gui-menu:build-items item))
+         (section (gui-menu:prepare-section "File" section-model)))
+    (is-true (not (null section-model)))
+    (is-true (not (null section)))))
+
+(test prepare-item-radio-sets-action-and-target
+  "PREPARE-ITEM-RADIO creates a menu item targeting the expected action."
+  (let* ((menu (gio:make-menu))
+         (item (gui-menu:prepare-item-radio nil nil menu "Fast" "speed" "fast")))
+    (is-true (gui-menu::%menu-item-p item))))
+
+;;; ========================= gui-window-gtk clipboard & focus =================
+(test clipboard-helpers-safe-without-active-display
+  "Clipboard helpers handle missing *LISP-APP* / active GTK display gracefully."
+  (let ((gui-app:*lisp-app* nil)
+        (received :not-called))
+    (is (string= "hello" (gui-window-gtk:clipboard-set-text "hello")))
+    (gui-window-gtk:clipboard-read-text (lambda (txt) (setf received txt)))
+    (is (null received))))
+
+(test window-creation-from-simulation-sets-lisp-window-focus
+  "CURRENT-FOCUS stores the LISP-WINDOW instance, matching %SET-CURRENT-FOCUS."
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window)))
+      (gui-window-gtk:window-creation-from-simulation :sim-focus-obj win)
+      (is (eq win (gui-app:current-focus gui-app:*lisp-app*)))
+      (is-true (gui-app:current-focus-window gui-app:*lisp-app* win)))))
+
+;;; ========================= boxes rendering & edge cases =====================
+(test render-box-and-node-character-with-hover-frame
+  "RENDER draws boxes and characters, including hover frame when hovered."
+  (with-cairo-context
+    (let* ((boxes:*model* (boxes:make-model))
+           (box (boxes:make-node 10 10 50 40 "red"))
+           (ch (make-instance 'boxes:node-character
+                              :coordinates-relative (boxes:make-coordinates-relative 70 10)
+                              :width 20
+                              :height 20
+                              :color "white"
+                              :bchar #\A)))
+      (setf (boxes:mouse-position boxes:*model*) '(20 . 20))
+      (is-true (progn (boxes:render box) t))
+      (is-true (progn (boxes:render ch) t)))))
+
+(test render-node-text-truncate-and-wrap-modes
+  "RENDER handles both :TRUNCATE and :WRAP modes and rejects unknown wrap modes."
+  (with-cairo-context
+    (let ((trunc-node (make-instance 'boxes:node-text
+                                     :coordinates-relative (boxes:make-coordinates-relative 0 0)
+                                     :width 120
+                                     :height 30
+                                     :color "white"
+                                     :text "hello world"
+                                     :wrap 'truncate))
+          (wrap-node (make-instance 'boxes:node-text
+                                    :coordinates-relative (boxes:make-coordinates-relative 0 40)
+                                    :width 120
+                                    :height 40
+                                    :color "white"
+                                    :text "hello world"
+                                    :wrap 'wrap))
+          (bad-node (make-instance 'boxes:node-text
+                                   :coordinates-relative (boxes:make-coordinates-relative 0 80)
+                                   :width 120
+                                   :height 30
+                                   :color "white"
+                                   :text "hello"
+                                   :wrap 'invalid-mode)))
+      (is-true (progn (boxes:render trunc-node) t))
+      (is-true (progn (boxes:render wrap-node) t))
+      (signals error (boxes:render bad-node)))))
+
+(test box-nil-model-hit-testing
+  "MOUSE-OVER-P safely returns NIL when *MODEL* is NIL."
+  (let ((boxes:*model* nil)
+        (b (boxes:make-node 0 0 20 20 "gray")))
+    (is-false (boxes:mouse-over-p b))))

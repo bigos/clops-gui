@@ -408,7 +408,7 @@
                      window-title
                      nil
                      lisp-window)))
-    (setf (gui-app:current-focus gui-app:*lisp-app*) (gui-window:gir-window new-window))
+    (setf (gui-app:current-focus gui-app:*lisp-app*) new-window)
     new-window))
 
 (defun window-creation-from-menu (window-title &optional window-menu-fn lisp-window)

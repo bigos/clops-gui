@@ -199,16 +199,17 @@
   (absolute-coordinates node))
 
 (defmethod under-mouse-p ((node box))
-  (let ((acx (x (coordinates-absolute node)))
-        (acy (y (coordinates-absolute node)))
-        (mpx (car (mouse-position *model*)))
-        (mpy (cdr (mouse-position *model*))))
-    (and acx
-         acy
-         mpx
-         mpy
-         (<= acx mpx (+ acx (width node)))
-         (<= acy mpy (+ acy (height node))))))
+  (when *model*
+    (let ((acx (x (coordinates-absolute node)))
+          (acy (y (coordinates-absolute node)))
+          (mpx (car (mouse-position *model*)))
+          (mpy (cdr (mouse-position *model*))))
+      (and acx
+           acy
+           mpx
+           mpy
+           (<= acx mpx (+ acx (width node)))
+           (<= acy mpy (+ acy (height node)))))))
 
 (defmethod mouse-over-p ((node box))
   (and (under-mouse-p node)
