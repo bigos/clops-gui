@@ -101,3 +101,38 @@ into a plist (:x X :y Y :w W :h H) with numeric values, or return NIL if invalid
   (when (gir-window lisp-window)
     (setf (gtk4:root-focus (gir-window lisp-window)) nil)
     (setf (gtk4:root-focus (gir-window lisp-window)) (gir-window lisp-window))))
+
+(defun note-damage (window damage)
+  "Queue one damage rect or a list of damage rects on WINDOW."
+  (check-type window lisp-window)
+  (let* ((items (if (and (listp damage)
+                         (or (keywordp (car damage))
+                             (and (= (length damage) 4)
+                                  (every #'realp damage))))
+                    (list damage)
+                    damage))
+         (new-rects (%normalize-damage-rects items)))
+    (when new-rects
+      (setf (damage-rects window)
+            (append (damage-rects window) new-rects)))
+    (damage-rects window)))
+
+(defun pending-damage (window)
+  "Return a fresh list of queued damage rects for WINDOW."
+  (check-type window lisp-window)
+  (copy-list (damage-rects window)))
+
+(defun clear-damage (window)
+  "Clear queued damage rects for WINDOW."
+  (check-type window lisp-window)
+  (setf (damage-rects window) '())
+  nil)
+
+(defun flush-damage (window &optional log)
+  "Consume queued damage rects on WINDOW and trigger REDRAW-CANVAS."
+  (check-type window lisp-window)
+  (let ((rects (damage-rects window)))
+    (setf (damage-rects window) '())
+    (if rects
+        (redraw-canvas window log :damage-rects rects)
+        (redraw-canvas window log))))
