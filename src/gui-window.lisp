@@ -176,6 +176,9 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
                                        gtk4:widget-first-child)))))
     (when win
       (setf (gtk4:root-focus win) nil)
-      (if (and canvas (gtk4:widget-can-focus-p canvas))
-          (gtk4:widget-grab-focus canvas)
+      (if canvas
+          (progn
+            (unless (gtk4:widget-focusable-p canvas)
+              (setf (gtk4:widget-focusable-p canvas) t))
+            (gtk4:widget-grab-focus canvas))
           (setf (gtk4:root-focus win) win)))))
