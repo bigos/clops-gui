@@ -11,8 +11,8 @@
    #:absolute-coordinates
    #:add-child
    #:add-children
-   #:bbx                     ; <-- ADD THIS
-   #:bby                     ; <-- ADD THIS
+   #:bbx
+   #:bby
    #:bchar
    #:box
    #:boxes-window
@@ -26,8 +26,8 @@
    #:font-size
    #:font-weight
    #:grow
-   #:grh                     ; <-- ADD THIS
-   #:grw                     ; <-- ADD THIS
+   #:grh
+   #:grw
    #:height
    #:main
    #:make-coordinates-absolute
@@ -512,13 +512,16 @@
 ;;; --- inspectors -------------------------------------------------------------
 (defun print-object-inner (obj stream)
   (print-unreadable-object (obj stream :type t :identity t)
+    #+sbcl
     (format stream "~a"
             (loop for sl in (sb-mop:class-slots (class-of obj))
                   for slot-name = (sb-mop:slot-definition-name sl)
                   collect (cons slot-name
                                 (if (slot-boundp obj slot-name)
                                     (format nil "~S" (slot-value obj slot-name))
-                                    (format nil "---unbound---")))))))
+                                    "---unbound---"))))
+    #-sbcl
+    (format stream "~S" (type-of obj))))
 
 (defmethod print-object ((obj box) stream)
   (print-unreadable-object (obj stream :type t :identity t)
