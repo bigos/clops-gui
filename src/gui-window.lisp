@@ -168,6 +168,14 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
 
 ;;; after handling menu action we need to steal focus if we do not want the menu to keep the annoying focus
 (defmethod steal-focus ((lisp-window lisp-window))
-  (when (gir-window lisp-window)
-    (setf (gtk4:root-focus (gir-window lisp-window)) nil)
-    (setf (gtk4:root-focus (gir-window lisp-window)) (gir-window lisp-window))))
+  (let* ((win (gir-window lisp-window))
+         (canvas (and win
+                      (or (gir-canvas lisp-window)
+                          (serapeum:~> win
+                                       gtk4:widget-first-child
+                                       gtk4:widget-first-child)))))
+    (when win
+      (setf (gtk4:root-focus win) nil)
+      (if (and canvas (gtk4:widget-can-focus-p canvas))
+          (gtk4:widget-grab-focus canvas)
+          (setf (gtk4:root-focus win) win)))))
