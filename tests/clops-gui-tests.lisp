@@ -1020,8 +1020,8 @@ coordinates computed. Returns (values column c1 c2)."
 (test window-creation-from-menu-sets-lisp-window-focus
       "WINDOW-CREATION-FROM-MENU stores the LISP-WINDOW instance in CURRENT-FOCUS."
       (with-fresh-app
-          (let ((win (make-instance 'gui-window:lisp-window :gir-window :menu-win)))
-            (gui-window-gtk:window-creation-from-menu "Menu Win" nil win)
+          (let ((win (make-instance 'gui-window:lisp-window)))
+            (gui-window-gtk:window-creation-from-menu :menu-win nil win)
             (is (eq win (gui-app:current-focus gui-app:*lisp-app*)))
             (is-true (gui-app:current-focus-window gui-app:*lisp-app* win)))))
 
