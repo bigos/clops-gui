@@ -35,6 +35,8 @@
 ;;; ========================== window manipulation =============================
 (defmethod redraw-canvas ((window lisp-window) &optional log)
   (etypecase (gir-window window)
+    (null
+     nil)
     (keyword
      (let ((sim-win (and gui-app:*lisp-app*
                          (gui-app:window-get gui-app:*lisp-app* (gir-window window)))))
@@ -49,8 +51,9 @@
          (gtk4:widget-queue-draw canvas))))))
 
 (defmethod window-resize (w h win)
-  (let ((app-win (and gui-app:*lisp-app*
-                      (gui-app:window-get gui-app:*lisp-app* win))))
+  (let ((app-win (or (and gui-app:*lisp-app*
+                          (gui-app:window-get gui-app:*lisp-app* win))
+                     (and (typep win 'lisp-window) win))))
     (when app-win
       (setf (dimensions app-win) (cons w h)))))
 
