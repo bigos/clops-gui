@@ -16,6 +16,7 @@
    #:present-file-open-dialog
    #:present-file-save-dialog
    #:window-main
+   #:window-main-async
    #:window-creation-from-menu
    #:window-creation-from-simulation))
 
@@ -444,3 +445,12 @@
       (gobj:object-unref app)
       (setf gui-app:*lisp-app* nil)
       status)))
+
+(defun window-main-async (lisp-window)
+  "Run WINDOW-MAIN in a background thread so the REPL remains responsive."
+  (let ((dbg *debug-io*))
+    (bt:make-thread
+     (lambda ()
+       (let ((*debug-io* dbg))
+         (window-main lisp-window)))
+     :name "clops-gtk4-main")))
