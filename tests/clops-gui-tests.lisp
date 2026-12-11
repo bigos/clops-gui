@@ -1073,3 +1073,109 @@ coordinates computed. Returns (values column c1 c2)."
   (let ((boxes:*model* nil)
         (b (boxes:make-node 0 0 20 20 "gray")))
     (is-false (boxes:mouse-over-p b))))
+
+;;; ========================= damage & partial redraw ========================
+(test redraw-canvas-passes-normalized-damage-rects-in-simulation
+  "REDRAW-CANVAS normalizes plist/list rects, drops invalid ones, and binds *LAST-DAMAGE-RECTS*."
+  (with-fresh-app
+    (let* ((win (make-instance 'gui-window:lisp-window))
+           (seen-rects :not-set)
+           (gui-app:*client*
+             (make-instance 'gui-app:client
+                            :draw (lambda (w)
+                                    (declare (ignore w))
+                                    (setf seen-rects gui-drawing:*last-damage-rects*)))))
+      (gui-window-gtk:window-creation-from-simulation :dmg-win win)
+      (gui-window:window-resize 200 100 win)
+
+      ;; Full redraw leaves *last-damage-rects* NIL
+      (gui-window:redraw-canvas win)
+      (is (null seen-rects))
+
+      ;; Mixed valid plist, valid 4-list, and invalid zero/negative rects
+      (gui-window:redraw-canvas win nil
+                                :damage-rects '((:x 10 :y 20 :w 30 :h 40)
+                                                (5 6 15 25)
+                                                (:x 0 :y 0 :w 0 :h 10)
+                                                (-1 0 10 -5)))
+      (is (equal '((:x 10 :y 20 :w 30 :h 40)
+                   (:x 5 :y 6 :w 15 :h 25))
+                 seen-rects))
+
+      ;; When all supplied rects are invalid, falls back to full redraw (NIL)
+      (gui-window:redraw-canvas win nil :damage-rects '((0 0 0 0)))
+      (is (null seen-rects)))))
+
+(test note-pending-clear-and-flush-damage-hooks
+  "NOTE-DAMAGE queues valid rects, PENDING-DAMAGE copies them, CLEAR-DAMAGE resets,
+and FLUSH-DAMAGE consumes and dispatches them to REDRAW-CANVAS."
+  (with-fresh-app
+    (let* ((win (make-instance 'gui-window:lisp-window))
+           (draw-log '())
+           (gui-app:*client*
+             (make-instance 'gui-app:client
+                            :draw (lambda (w)
+                                    (declare (ignore w))
+                                    (push gui-drawing:*last-damage-rects* draw-log)))))
+      (gui-window-gtk:window-creation-from-simulation :queue-win win)
+      (gui-window:window-resize 200 100 win)
+
+      ;; Single plist and single 4-tuple rect
+      (gui-window:note-damage win '(:x 1 :y 2 :w 3 :h 4))
+      (gui-window:note-damage win '(10 20 30 40))
+      (is (equal '((:x 1 :y 2 :w 3 :h 4)
+                   (:x 10 :y 20 :w 30 :h 40))
+                 (gui-window:pending-damage win)))
+
+      ;; CLEAR-DAMAGE empties queue without redrawing
+      (gui-window:clear-damage win)
+      (is (null (gui-window:pending-damage win)))
+      (is (null draw-log))
+
+      ;; Queue list of rects and FLUSH-DAMAGE consumes + passes them once
+      (gui-window:note-damage win '((:x 2 :y 4 :w 8 :h 16)
+                                    (20 30 40 50)))
+      (gui-window:flush-damage win)
+      (is (null (gui-window:pending-damage win)))
+      (is (equal '(((:x 2 :y 4 :w 8 :h 16)
+                    (:x 20 :y 30 :w 40 :h 50)))
+                 draw-log))
+
+      ;; Subsequent FLUSH-DAMAGE with empty queue does a full redraw (NIL rects)
+      (gui-window:flush-damage win)
+      (is (equal '(nil ((:x 2 :y 4 :w 8 :h 16)
+                        (:x 20 :y 30 :w 40 :h 50)))
+                 draw-log)))))
+
+(test with-damage-clip-restricts-drawing-to-valid-rects
+  "WITH-DAMAGE-CLIP clips Cairo output to valid damage rects on an active context
+and runs BODY untouched when no context or no valid rects are present."
+  ;; Outside any Cairo context, BODY still executes cleanly
+  (let ((ran-outside nil))
+    (gui-drawing:with-damage-clip ('((:x 0 :y 0 :w 50 :h 50)))
+      (setf ran-outside t))
+    (is-true ran-outside))
+
+  ;; Inside a Cairo context, only pixels inside the clipped damage rect are painted
+  (with-cairo-context
+    (gui-color:set-rgba "white")
+    (cairo:rectangle 0 0 200 100)
+    (cairo:fill-path)
+    (gui-drawing:with-damage-clip ('((:x 10 :y 10 :w 20 :h 20)
+                                     (:x 0 :y 0 :w 0 :h 50)))
+      (gui-color:set-rgba "red")
+      (cairo:rectangle 0 0 200 100)
+      (cairo:fill-path))
+    ;; Spot-check a point inside clip vs outside clip via surface pixels
+    (let* ((surf (cairo:get-target cairo:*context*))
+           (data (cairo:image-surface-get-data surf))
+           (stride (cairo:image-surface-get-stride surf))
+           (inside-idx (+ (* 15 stride) (* 15 4)))
+           (outside-idx (+ (* 50 stride) (* 100 4))))
+      ;; Inside (15, 15): red channel > 200
+      (is (> (aref data (+ inside-idx 2)) 200))
+      ;; Outside (100, 50): stays white (all channels > 200)
+      (is (> (aref data inside-idx) 200))
+      (is (> (aref data outside-idx) 200))
+      (is (> (aref data (+ outside-idx 1)) 200))
+      (is (> (aref data (+ outside-idx 2)) 200)))))
