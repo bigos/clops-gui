@@ -45,8 +45,12 @@
 
 (defun %active-gtk-clipboard ()
   (let* ((app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*)))
-         (win (and app (or (gtk4:application-active-window app)
-                           (first (app-windows)))))
+         (raw-win (and app (or (gtk4:application-active-window app)
+                               (first (app-windows)))))
+         (win (cond ((null raw-win) nil)
+                    ((typep raw-win 'sb-sys:system-area-pointer)
+                     (gobj:pointer-object raw-win 'gtk4:application-window))
+                    (t raw-win)))
          (display (and win (gtk4:widget-display win))))
     (when display
       (gdk:display-clipboard display))))
