@@ -27,6 +27,9 @@
 (defparameter *initial-title* "change me")
 
 ;; =========================== clipboard =======================================
+(cffi:defcfun ("g_type_from_name" %g-type-from-name) :uint64
+  (name :string))
+
 (defvar *%clipboard-read-callbacks* (make-hash-table :test #'eql))
 (defvar *%clipboard-read-counter* 0)
 
@@ -42,15 +45,11 @@
 
 (defun %active-gtk-clipboard ()
   (let* ((app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*)))
-         (win (and app (gtk4:application-active-window app)))
+         (win (and app (or (gtk4:application-active-window app)
+                           (first (app-windows)))))
          (display (and win (gtk4:widget-display win))))
     (when display
       (gdk:display-clipboard display))))
-
-(in-package #:gui-window-gtk)
-
-(cffi:defcfun ("g_type_from_name" %g-type-from-name) :uint64
-  (name :string))
 
 (defun clipboard-set-text (text)
   (check-type text string)
@@ -281,7 +280,7 @@
 
     (gtk4:connect focus-controller "leave"
                   (lambda (e &rest args)
-                    (declare (ignore e args))
+                    (declare (ignore e))
                     (window-focus-left lisp-window))))
 
   (glib:timeout-add *timeout-period*
