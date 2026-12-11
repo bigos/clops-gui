@@ -47,11 +47,17 @@
     (when display
       (gdk:display-clipboard display))))
 
+(in-package #:gui-window-gtk)
+
+(cffi:defcfun ("g_type_from_name" %g-type-from-name) :uint64
+  (name :string))
+
 (defun clipboard-set-text (text)
   (check-type text string)
   (let ((cb (%active-gtk-clipboard)))
     (when cb
-      (let ((gv (gir::make-gvalue "gchararray")))
+      (let* ((string-gtype (%g-type-from-name "gchararray"))
+             (gv (gir::make-gvalue string-gtype)))
         (unwind-protect
              (progn
                (gir::gvalue-set gv text)
