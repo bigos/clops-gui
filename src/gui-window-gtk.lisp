@@ -415,14 +415,17 @@
     new-window))
 
 (defun window-creation-from-menu (window-title &optional window-menu-fn lisp-window)
-  (let ((new-window (window-activation-and-connection
-                     gui-app:*lisp-app*
-                     (gui-app:gtk4-app gui-app:*lisp-app*)
-                     window-title
-                     window-menu-fn
-                     lisp-window)))
-    (setf (gui-app:current-focus gui-app:*lisp-app*) (or lisp-window new-window))
-    new-window))
+  (let ((gtk4-app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*))))
+    (unless (or gtk4-app (keywordp window-title) (null window-title))
+      (error "Simulated menu window title must be a keyword or NIL, got ~S" window-title))
+    (let ((new-window (window-activation-and-connection
+                       gui-app:*lisp-app*
+                       gtk4-app
+                       window-title
+                       window-menu-fn
+                       lisp-window)))
+      (setf (gui-app:current-focus gui-app:*lisp-app*) (or lisp-window new-window))
+      new-window)))
 
 (defun window-creation-from-main (app window-title &optional window-menu-fn lisp-window)
   (gtk4:connect app "activate"

@@ -417,10 +417,10 @@ SECONDS. SBCL only."
                moving-boxes::*drag-offset-y*          ,offset-y)))))
 
 (test moving-boxes-experimental-run-moves-and-resizes-box
-  "End-to-end: drag from (150, 150) to (200, 200) -> (150, 150), then scroll up -> 110x110."
-  (with-moving-boxes-simulation
-    (is (equal '(150 150 110 110)
-               (multiple-value-list (moving-boxes:experimental-run))))))
+      "End-to-end: drag from (150, 150) to (200, 200) -> (150, 150), then scroll up -> 110x110."
+      (with-moving-boxes-simulation
+          (is (equal '(150 150 110 110)
+                     (multiple-value-list (moving-boxes:experimental-run))))))
 
 ;;; ========================= gui-drawing ======================================
 (test simulate-draw-func-binds-cairo-context
