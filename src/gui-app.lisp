@@ -139,20 +139,23 @@
           (current-motion *lisp-app*) nil)))
 
 (defmethod mouse-button-pressed (button)
+  (check-type button integer)
   (let ((app (%require-app)))
     (pushnew button (mouse-buttons app))
     (values)))
 
 (defmethod mouse-button-released (button)
+  (check-type button integer)
   (let ((app (%require-app)))
     (setf (mouse-buttons app)
           (remove button (mouse-buttons app)))
     (values)))
 
+(defmethod mouse-button-held-p ((lisp-app lisp-app) button)
+  (check-type button integer)
+  (and (member button (mouse-buttons lisp-app)) t))
+
 (defmethod mouse-buttons-clear ()
   (when *lisp-app*
     (setf (mouse-buttons *lisp-app*) nil))
   (values))
-
-(defmethod mouse-button-held-p ((lisp-app lisp-app) button)
-  (and (member button (mouse-buttons lisp-app)) t))
