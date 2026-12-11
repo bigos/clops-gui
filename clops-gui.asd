@@ -1,11 +1,16 @@
 (defsystem "clops-gui"
-  :version "0.0.2"
+  :version "0.0.3"
   :author "https://github.com/bigos"
   :license "PUBLIC DOMAIN"
   :depends-on (#:cl-gtk4
-               #:cl-gdk4 #:cl-glib #:cl-cairo2
-               #:cffi #:alexandria #:uiop
-               #:serapeum #:defclass-std)
+               #:cl-gdk4
+               #:cl-glib
+               #:cl-cairo2
+               #:cffi
+               #:alexandria
+               #:uiop
+               #:serapeum
+               #:defclass-std)
   :serial T
   :components ((:module "src"
                 :components
