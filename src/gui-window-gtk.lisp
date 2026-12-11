@@ -27,6 +27,10 @@
 (defparameter *initial-window-height* 200)
 (defparameter *initial-title* "change me")
 
+(defun %active-gtk-window ()
+  (let ((app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*))))
+    (and app (gtk4:application-active-window app))))
+
 ;; =========================== clipboard =======================================
 (cffi:defcfun ("g_type_from_name" %g-type-from-name) :uint64
   (name :string))
@@ -45,9 +49,8 @@
     fn))
 
 (defun %active-gtk-clipboard ()
-  (let* ((app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*)))
-         (raw-win (and app (or (gtk4:application-active-window app)
-                               (first (app-windows)))))
+  (let* ((raw-win (or (%active-gtk-window)
+                      (first (app-windows))))
          (win (cond ((null raw-win) nil)
                     ((typep raw-win 'sb-sys:system-area-pointer)
                      (gobj:pointer-object raw-win 'gtk4:application-window))
@@ -129,7 +132,7 @@
     (when initial-folder
       (setf (gir:property file-dialog 'initial-folder) (gio:file-new-for-path initial-folder)))
     (gtk4:file-dialog-save file-dialog
-                           (cffi:null-pointer)
+                           (or (%active-gtk-window) (cffi:null-pointer))
                            (cffi:null-pointer)
                            (cffi:callback %save-func)
                            (cffi:null-pointer))))
@@ -159,17 +162,17 @@
     (when initial-folder
       (setf (gir:property file-dialog 'initial-folder) (gio:file-new-for-path initial-folder)))
     (gtk4:file-dialog-open file-dialog
-                           (cffi:null-pointer)
+                           (or (%active-gtk-window) (cffi:null-pointer))
                            (cffi:null-pointer)
                            (cffi:callback %open-func)
                            (cffi:null-pointer))))
 
 (defun present-about-dialog (data)
   (let ((dialog (about-dialog data))
-        (app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*))))
+        (active-win (%active-gtk-window)))
     (setf (gtk4:window-modal-p dialog) t)
-    (when app
-      (setf (gtk4:window-transient-for dialog) (gtk4:application-active-window app)))
+    (when active-win
+      (setf (gtk4:window-transient-for dialog) active-win))
     (gtk4:window-present dialog)))
 
 (defun about-dialog (data)
@@ -418,7 +421,7 @@
                      window-title
                      window-menu-fn
                      lisp-window)))
-    (setf (gui-app:current-focus gui-app:*lisp-app*) (gui-window:gir-window new-window))
+    (setf (gui-app:current-focus gui-app:*lisp-app*) new-window)
     new-window))
 
 (defun window-creation-from-main (app window-title &optional window-menu-fn lisp-window)
@@ -430,7 +433,7 @@
                                      window-title
                                      window-menu-fn
                                      lisp-window)))
-                    (setf (gui-app:current-focus gui-app:*lisp-app*) (gui-window:gir-window new-window))
+                    (setf (gui-app:current-focus gui-app:*lisp-app*) new-window)
                     new-window))))
 
 (defun window-main (lisp-window)
