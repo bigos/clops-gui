@@ -4,10 +4,16 @@
    #:%draw-func
    #:*image-surface-cache*
    #:*last-damage-rects*
+   #:active-damage-rects-for-window
+   #:bounding-damage-rect
+   #:clamp-damage-rect
    #:clear-image-surface-cache
    #:draw-surface
+   #:expand-damage-rect
    #:get-png-surface
    #:load-png-surface
+   #:normalize-damage-rect
+   #:normalize-damage-rects
    #:simulate-draw-func
    #:with-clip-rect
    #:with-damage-clip
@@ -22,7 +28,7 @@
 ;;; the dimensions change or moving the window
 
 (defparameter *last-damage-rects* nil
-  "Most recent normalized damage rectangles passed to SIMULATE-DRAW-FUNC in simulation.")
+  "Most recent normalized damage rectangles active in drawing or simulation.")
 
 ;;; image surface loading & caching ============================================
 (defparameter *image-surface-cache* (make-hash-table :test #'equal)
@@ -68,6 +74,78 @@
        (when ,var
          (cairo:destroy ,var)))))
 
+;;; damage rectangle helpers =================================================
+(defun normalize-damage-rect (rect)
+  "Normalize RECT (a plist (:x ... :y ... :w ... :h ...) or list (x y w h))
+into (:x X :y Y :w W :h H) with numeric X, Y and positive W, H, or return NIL."
+  (cond
+    ((and (listp rect) (keywordp (car rect)) (getf rect :x))
+     (let ((x (getf rect :x))
+           (y (getf rect :y))
+           (w (getf rect :w))
+           (h (getf rect :h)))
+       (when (and (realp x) (realp y) (realp w) (realp h)
+                  (> w 0) (> h 0))
+         (list :x x :y y :w w :h h))))
+    ((and (listp rect) (= (length rect) 4) (every #'realp rect))
+     (destructuring-bind (x y w h) rect
+       (when (and (> w 0) (> h 0))
+         (list :x x :y y :w w :h h))))
+    (t nil)))
+
+(defun normalize-damage-rects (rects)
+  "Return a fresh list of normalized damage rect plists from RECTS."
+  (loop for r in rects
+        for norm = (normalize-damage-rect r)
+        when norm collect norm))
+
+(defun expand-damage-rect (rect pad-x &optional (pad-y pad-x))
+  "Expand RECT outward by PAD-X horizontally and PAD-Y vertically while keeping W, H > 0."
+  (check-type pad-x real)
+  (check-type pad-y real)
+  (let ((norm (normalize-damage-rect rect)))
+    (when norm
+      (let* ((x (- (getf norm :x) pad-x))
+             (y (- (getf norm :y) pad-y))
+             (w (+ (getf norm :w) (* 2 pad-x)))
+             (h (+ (getf norm :h) (* 2 pad-y))))
+        (when (and (> w 0) (> h 0))
+          (list :x x :y y :w w :h h))))))
+
+(defun clamp-damage-rect (rect max-w max-h)
+  "Clip RECT to [0, MAX-W) x [0, MAX-H), returning a normalized rect or NIL if empty."
+  (check-type max-w real)
+  (check-type max-h real)
+  (let ((norm (normalize-damage-rect rect)))
+    (when (and norm (> max-w 0) (> max-h 0))
+      (let* ((x0 (max 0 (getf norm :x)))
+             (y0 (max 0 (getf norm :y)))
+             (x1 (min max-w (+ (getf norm :x) (getf norm :w))))
+             (y1 (min max-h (+ (getf norm :y) (getf norm :h))))
+             (w (- x1 x0))
+             (h (- y1 y0)))
+        (when (and (> w 0) (> h 0))
+          (list :x x0 :y y0 :w w :h h))))))
+
+(defun bounding-damage-rect (rects)
+  "Return a single (:x :y :w :h) rect enclosing all valid rects in RECTS, or NIL."
+  (let ((valid (normalize-damage-rects rects)))
+    (when valid
+      (let ((min-x (loop for r in valid minimize (getf r :x)))
+            (min-y (loop for r in valid minimize (getf r :y)))
+            (max-x (loop for r in valid maximize (+ (getf r :x) (getf r :w))))
+            (max-y (loop for r in valid maximize (+ (getf r :y) (getf r :h)))))
+        (list :x min-x
+              :y min-y
+              :w (- max-x min-x)
+              :h (- max-y min-y))))))
+
+(defun active-damage-rects-for-window (lisp-window)
+  "Return active damage rects for LISP-WINDOW if available, else *LAST-DAMAGE-RECTS*."
+  (or (and lisp-window
+           (uiop:symbol-call :gui-window :active-damage-rects lisp-window))
+      *last-damage-rects*))
+
 ;;; drawing helpers ============================================================
 (defmacro with-clip-rect ((x y width height) &body body)
   "Clip drawing in the current Cairo context to (X, Y, WIDTH, HEIGHT) for BODY."
@@ -87,29 +165,10 @@
               ,@body)
          (cairo:restore)))))
 
-(defun %rect-plist-from-any (rect)
-  "Return (:x X :y Y :w W :h H) if RECT is a valid plist or (x y w h) list with positive W and H."
-  (cond
-    ((and (listp rect) (keywordp (car rect)) (getf rect :x))
-     (let ((x (getf rect :x))
-           (y (getf rect :y))
-           (w (getf rect :w))
-           (h (getf rect :h)))
-       (when (and (realp x) (realp y) (realp w) (realp h)
-                  (> w 0) (> h 0))
-         (list :x x :y y :w w :h h))))
-    ((and (listp rect) (= (length rect) 4) (every #'realp rect))
-     (destructuring-bind (x y w h) rect
-       (when (and (> w 0) (> h 0))
-         (list :x x :y y :w w :h h))))
-    (t nil)))
-
 (defun %apply-damage-rects-clip (damage-rects)
   "Add valid damage rectangles from DAMAGE-RECTS to the active Cairo path and clip to them.
 Returns T if at least one clip rectangle was applied, or NIL otherwise."
-  (let ((valid-rects (loop for r in damage-rects
-                           for norm = (%rect-plist-from-any r)
-                           when norm collect norm)))
+  (let ((valid-rects (normalize-damage-rects damage-rects)))
     (when (and valid-rects cairo:*context*)
       (dolist (r valid-rects)
         (cairo:rectangle (getf r :x)
@@ -183,7 +242,10 @@ Otherwise run BODY directly without clipping."
          (root-window (gtk4:widget-root drawing-area))
          (lisp-window (and gui-app:*lisp-app*
                            root-window
-                           (gui-app:window-get gui-app:*lisp-app* root-window))))
+                           (gui-app:window-get gui-app:*lisp-app* root-window)))
+         (*last-damage-rects* (or (and lisp-window
+                                       (uiop:symbol-call :gui-window :active-damage-rects lisp-window))
+                                  *last-damage-rects*)))
     (when (and gui-app:*client* (gui-app:client-draw gui-app:*client*) lisp-window)
       (funcall (gui-app:client-draw gui-app:*client*) lisp-window))))
 
@@ -196,7 +258,8 @@ Otherwise run BODY directly without clipping."
          (height (or (cdr dims) 100))
          (surface (cairo:create-image-surface :argb32 width height))
          (context (cairo:create-context surface))
-         (*last-damage-rects* damage-rects))
+         (*last-damage-rects* (or (normalize-damage-rects damage-rects)
+                                  (active-damage-rects-for-window window))))
     (unwind-protect
          (let ((cairo:*context* context))
            (funcall (gui-app:client-draw gui-app:*client*) window)

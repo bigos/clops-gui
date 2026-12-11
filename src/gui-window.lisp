@@ -4,6 +4,7 @@
   (:import-from :defclass-std #:defclass/std)
   (:import-from :gui-app #:window-hkey)
   (:export
+   #:active-damage-rects
    #:add-child
    #:all-widgets
    #:children
@@ -14,8 +15,10 @@
    #:gir-window
    #:gir-menu-bar
    #:gir-canvas
+   #:has-pending-damage-p
    #:lisp-window
    #:note-damage
+   #:note-full-damage
    #:pending-damage
    #:redraw-canvas
    #:steal-focus
@@ -26,25 +29,27 @@
 (declaim (optimize (speed 0) (safety 3) (debug 3)))
 
 (defclass/std lisp-window ()
-  ((gir-window   :type (or gir::object-instance keyword null)
-                 :documentation "Either gir window, keyword used in test drawing, or nil")
-   (gir-menu-bar :type (or gir::object-instance null)
-                 :documentation "Either gir menu or null")
-   (gir-canvas   :type (or gir::object-instance null)
-                 :documentation "Either gir canvas or null")
-   (dimensions   :documentation "Cons with width and height of resized window")
-   (children     :documentation "List of widgets whose parent is the window")
-   (all-widgets  :std (make-hash-table)
-                 :documentation "All generations of widgets that eventually lead to the window")
-   (damage-rects :std '()
-                 :documentation "Queued normalized damage rects awaiting flush")))
+  ((gir-window          :type (or gir::object-instance keyword null)
+                        :documentation "Either gir window, keyword used in test drawing, or nil")
+   (gir-menu-bar        :type (or gir::object-instance null)
+                        :documentation "Either gir menu or null")
+   (gir-canvas          :type (or gir::object-instance null)
+                        :documentation "Either gir canvas or null")
+   (dimensions          :documentation "Cons with width and height of resized window")
+   (children            :documentation "List of widgets whose parent is the window")
+   (all-widgets         :std (make-hash-table)
+                        :documentation "All generations of widgets that eventually lead to the window")
+   (damage-rects        :std '()
+                        :documentation "Queued normalized damage rects awaiting flush")
+   (active-damage-rects :std '()
+                        :documentation "Normalized damage rects active during the current draw pass")))
 
 ;;; ========================== window manipulation =============================
 (defun %normalize-damage-rect (rect)
   "Normalize RECT (a plist (:x ... :y ... :w ... :h ...) or list (x y w h))
 into a plist (:x X :y Y :w W :h H) with numeric values, or return NIL if invalid."
   (cond
-    ((and (listp rect) (getf rect :x))
+    ((and (listp rect) (keywordp (car rect)) (getf rect :x))
      (let ((x (getf rect :x))
            (y (getf rect :y))
            (w (getf rect :w))
@@ -80,6 +85,16 @@ into a plist (:x X :y Y :w W :h H) with numeric values, or return NIL if invalid
             (append (damage-rects window) new-rects)))
     (damage-rects window)))
 
+(defun note-full-damage (window width height)
+  "Queue a full-canvas damage rect (0, 0, WIDTH, HEIGHT) on WINDOW."
+  (check-type window lisp-window)
+  (note-damage window (list :x 0 :y 0 :w width :h height)))
+
+(defun has-pending-damage-p (window)
+  "Return T if WINDOW has queued damage rects waiting to be flushed."
+  (check-type window lisp-window)
+  (not (null (damage-rects window))))
+
 (defun pending-damage (window)
   "Return a fresh list of queued damage rects for WINDOW."
   (check-type window lisp-window)
@@ -92,13 +107,20 @@ into a plist (:x X :y Y :w W :h H) with numeric values, or return NIL if invalid
   nil)
 
 (defun flush-damage (window &optional log)
-  "Consume queued damage rects on WINDOW and trigger REDRAW-CANVAS."
+  "Consume queued damage rects on WINDOW, expose them as ACTIVE-DAMAGE-RECTS
+during REDRAW-CANVAS, and restore previous active rects afterward."
   (check-type window lisp-window)
-  (let ((rects (damage-rects window)))
+  (let ((rects (damage-rects window))
+        (prev-active (active-damage-rects window)))
     (setf (damage-rects window) '())
-    (if rects
-        (redraw-canvas window log :damage-rects rects)
-        (redraw-canvas window log))))
+    (unwind-protect
+         (progn
+           (when rects
+             (setf (active-damage-rects window) rects))
+           (if rects
+               (redraw-canvas window log :damage-rects rects)
+               (redraw-canvas window log)))
+      (setf (active-damage-rects window) prev-active))))
 
 (defmethod redraw-canvas ((window lisp-window) &optional log &key damage-rects)
   (let ((rects (%normalize-damage-rects damage-rects)))
@@ -117,9 +139,15 @@ into a plist (:x X :y Y :w W :h H) with numeric values, or return NIL if invalid
              (uiop:symbol-call :gui-drawing :simulate-draw-func sim-win log))))
       (t
        (let ((canvas (or (gir-canvas window)
-                         (serapeum:~> window gir-window gtk4:widget-first-child gtk4:widget-first-child))))
+                         (serapeum:~> window gir-window gtk4:widget-first-child gtk4:widget-first-child)))
+             (prev-active (active-damage-rects window)))
          (when canvas
-           (gtk4:widget-queue-draw canvas)))))))
+           (unwind-protect
+                (progn
+                  (when rects
+                    (setf (active-damage-rects window) rects))
+                  (gtk4:widget-queue-draw canvas))
+             (setf (active-damage-rects window) prev-active)))))))
 
 (defmethod window-resize (w h win)
   (let ((app-win (and gui-app:*lisp-app*
