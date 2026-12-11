@@ -1,11 +1,12 @@
 (in-package #:clops-gui-tests)
 
-;;; The counter example is user-facing sample code, not an ASDF component, so
-;;; load it here to make its event-handling path available to the end-to-end
-;;; test below. LOAD (rather than an ASDF component) keeps examples/ decoupled
-;;; from the test system.
+;;; The example scripts are user-facing sample code, not ASDF components, so
+;;; load them here to make their event-handling paths available to the
+;;; end-to-end tests below. LOAD (rather than ASDF components) keeps examples/
+;;; decoupled from the test system[cite: 3].
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (load (asdf:system-relative-pathname :clops-gui "examples/counter.lisp")))
+  (load (asdf:system-relative-pathname :clops-gui "examples/counter.lisp"))
+  (load (asdf:system-relative-pathname :clops-gui "examples/moving-boxes.lisp")))
 
 (def-suite clops-gui-suite
   :description "Headless unit tests for clops-gui.")
@@ -345,15 +346,14 @@ SECONDS. SBCL only."
                     t))
     ;; Garbage is rejected
     (signals error (gui-menu:build-menu menu "not a menu item"))))
+
 ;;; ========================= end-to-end client dispatch =======================
 ;;; The unit test above proves GUI-EVENTS sends flat args to its client hook.
-;;; This test proves a real client (counter's PROCESS-GTK-EVENT) consumes them
-;;; correctly: any list-wrapped DESTRUCTURING-BIND in the client would error
-;;; inside EXPERIMENTAL-RUN, and the test would fail.
+;;; These tests prove real clients (counter's and moving-boxes's
+;;; PROCESS-GTK-EVENT) consume them correctly.
 ;;;
-;;; EXPERIMENTAL-RUN mutates several global specials (GUI-APP:*LISP-APP*,
-;;; GUI-APP:*CLIENT*, COUNTER::*COUNTER*, ...), so bind and restore them to
-;;; keep the test composable with whatever runs before/after.
+;;; EXPERIMENTAL-RUN mutates several global specials, so bind and restore them
+;;; to keep the tests composable with whatever runs before/after.
 (defmacro with-counter-simulation (&body body)
   "Run BODY with COUNTER's global specials bound, then restore them."
   (let ((app     (gensym "APP"))
@@ -383,6 +383,44 @@ SECONDS. SBCL only."
   list-wrapped DESTRUCTURING-BIND in PROCESS-GTK-EVENT would error here."
   (with-counter-simulation
     (is (= 0 (counter:experimental-run)))))
+
+(defmacro with-moving-boxes-simulation (&body body)
+  "Run BODY with MOVING-BOXES's global specials bound, then restore them."
+  (let ((app      (gensym "APP"))
+        (client   (gensym "CLIENT"))
+        (width    (gensym "WIDTH"))
+        (height   (gensym "HEIGHT"))
+        (title    (gensym "TITLE"))
+        (model    (gensym "MODEL"))
+        (dragging (gensym "DRAGGING"))
+        (offset-x (gensym "OFFSET-X"))
+        (offset-y (gensym "OFFSET-Y")))
+    `(let ((,app      gui-app:*lisp-app*)
+           (,client   gui-app:*client*)
+           (,width    gui-window-gtk:*initial-window-width*)
+           (,height   gui-window-gtk:*initial-window-height*)
+           (,title    gui-window-gtk:*initial-title*)
+           (,model    moving-boxes::*model*)
+           (,dragging moving-boxes::*dragging-p*)
+           (,offset-x moving-boxes::*drag-offset-x*)
+           (,offset-y moving-boxes::*drag-offset-y*))
+       (unwind-protect
+            (progn ,@body)
+         (setf gui-app:*lisp-app*                     ,app
+               gui-app:*client*                       ,client
+               gui-window-gtk:*initial-window-width*  ,width
+               gui-window-gtk:*initial-window-height* ,height
+               gui-window-gtk:*initial-title*         ,title
+               moving-boxes::*model*                  ,model
+               moving-boxes::*dragging-p*            ,dragging
+               moving-boxes::*drag-offset-x*          ,offset-x
+               moving-boxes::*drag-offset-y*          ,offset-y)))))
+
+(test moving-boxes-experimental-run-moves-and-resizes-box
+  "End-to-end: drag from (150, 150) to (200, 200) -> (150, 150), then scroll up -> 110x110."
+  (with-moving-boxes-simulation
+    (is (equal '(150 150 110 110)
+               (multiple-value-list (moving-boxes:experimental-run))))))
 
 ;;; ========================= gui-drawing ======================================
 (test simulate-draw-func-binds-cairo-context
@@ -976,6 +1014,14 @@ coordinates computed. Returns (values column c1 c2)."
   (with-fresh-app
     (let ((win (make-instance 'gui-window:lisp-window)))
       (gui-window-gtk:window-creation-from-simulation :sim-focus-obj win)
+      (is (eq win (gui-app:current-focus gui-app:*lisp-app*)))
+      (is-true (gui-app:current-focus-window gui-app:*lisp-app* win)))))
+
+(test window-creation-from-menu-sets-lisp-window-focus
+  "WINDOW-CREATION-FROM-MENU stores the LISP-WINDOW instance in CURRENT-FOCUS."
+  (with-fresh-app
+    (let ((win (make-instance 'gui-window:lisp-window)))
+      (gui-window-gtk:window-creation-from-menu "Menu Win" nil win)
       (is (eq win (gui-app:current-focus gui-app:*lisp-app*)))
       (is-true (gui-app:current-focus-window gui-app:*lisp-app* win)))))
 
