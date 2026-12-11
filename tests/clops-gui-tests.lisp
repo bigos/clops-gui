@@ -36,6 +36,17 @@ SECONDS. SBCL only."
   `(let ((gui-app:*lisp-app* (gui-app:make-lisp-app nil)))
      ,@body))
 
+(defun make-temp-png (name width height)
+  "Create a temporary PNG file in UIOP's temporary directory and return its pathname."
+  (let ((path (merge-pathnames (format nil "~A.png" name)
+                               (uiop:temporary-directory)))
+        (surface (cairo:create-image-surface :argb32 width height)))
+    (unwind-protect
+         (progn
+           (cairo:surface-write-to-png surface (uiop:native-namestring path))
+           path)
+      (cairo:destroy surface))))
+
 (defun run-the-tests ()
   (run! 'clops-gui-suite))
 
@@ -391,6 +402,42 @@ SECONDS. SBCL only."
         (gui-window:redraw-canvas win)
         (is (eq win drawn-win))
         (is-true had-context)))))
+
+(test png-surface-loading-caching-and-cleanup
+  "LOAD-PNG-SURFACE, GET-PNG-SURFACE, WITH-PNG-SURFACE, and CLEAR-IMAGE-SURFACE-CACHE work cleanly."
+  (gui-drawing:clear-image-surface-cache)
+  (let ((png-path (make-temp-png "clops-gui-test-img" 24 16)))
+    (unwind-protect
+         (progn
+           (gui-drawing:with-png-surface (surf png-path)
+             (is (= 24 (cairo:image-surface-get-width surf)))
+             (is (= 16 (cairo:image-surface-get-height surf))))
+
+           (let ((cached-1 (gui-drawing:get-png-surface png-path))
+                 (cached-2 (gui-drawing:get-png-surface (namestring png-path))))
+             (is (eq cached-1 cached-2))
+             (is (= 24 (cairo:image-surface-get-width cached-1)))
+             (gui-drawing:clear-image-surface-cache)
+             (is (not (eq cached-1 (gui-drawing:get-png-surface png-path))))
+             (gui-drawing:clear-image-surface-cache)))
+      (when (probe-file png-path)
+        (delete-file png-path))))
+  (signals error (gui-drawing:load-png-surface "/nonexistent/path/to/missing-image.png")))
+
+(test draw-surface-and-with-clip-rect
+  "DRAW-SURFACE and WITH-CLIP-RECT draw onto an active Cairo context with scaling, alpha, and clipping."
+  (with-cairo-context
+    (let ((png-path (make-temp-png "clops-gui-draw-surf" 12 8)))
+      (unwind-protect
+           (gui-drawing:with-png-surface (surf png-path)
+             (is-true (progn (gui-drawing:draw-surface surf 10 20) t))
+             (is-true (progn (gui-drawing:draw-surface surf 30 40 :width 48 :height 32 :alpha 0.5) t))
+             (is-true (progn
+                        (gui-drawing:with-clip-rect (5 5 50 50)
+                          (gui-drawing:draw-surface surf 0 0))
+                        t)))
+        (when (probe-file png-path)
+          (delete-file png-path))))))
 
 ;;; ========================= hardening guards =================================
 (test string-in-width-checks-argument-types
