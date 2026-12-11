@@ -51,9 +51,8 @@
          (gtk4:widget-queue-draw canvas))))))
 
 (defmethod window-resize (w h win)
-  (let ((app-win (or (and gui-app:*lisp-app*
-                          (gui-app:window-get gui-app:*lisp-app* win))
-                     (and (typep win 'lisp-window) win))))
+  (let ((app-win (and gui-app:*lisp-app*
+                      (gui-app:window-get gui-app:*lisp-app* win))))
     (when app-win
       (setf (dimensions app-win) (cons w h)))))
 
