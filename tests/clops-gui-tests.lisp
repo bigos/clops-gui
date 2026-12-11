@@ -964,7 +964,7 @@ coordinates computed. Returns (values column c1 c2)."
                                     :height 40
                                     :color "white"
                                     :text "hello world"
-                                    :wrap 'wrap))
+                                    :wrap 'boxes:wrap))
           (bad-node (make-instance 'boxes:node-text
                                    :coordinates-relative (boxes:make-coordinates-relative 0 80)
                                    :width 120
