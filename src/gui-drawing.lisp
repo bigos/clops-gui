@@ -3,6 +3,7 @@
   (:export
    #:%draw-func
    #:*image-surface-cache*
+   #:*last-damage-rects*
    #:clear-image-surface-cache
    #:draw-surface
    #:get-png-surface
@@ -18,6 +19,9 @@
 ;;; both %draw-func and simulate-draw-func create context on each call
 ;;; we need to investigate whether it is necessary only on
 ;;; the dimensions change or moving the window
+
+(defparameter *last-damage-rects* nil
+  "Most recent normalized damage rectangles passed to SIMULATE-DRAW-FUNC in simulation.")
 
 ;;; image surface loading & caching ============================================
 (defparameter *image-surface-cache* (make-hash-table :test #'equal)
@@ -132,7 +136,7 @@
     (when (and gui-app:*client* (gui-app:client-draw gui-app:*client*) lisp-window)
       (funcall (gui-app:client-draw gui-app:*client*) lisp-window))))
 
-(defun simulate-draw-func (window &optional log)
+(defun simulate-draw-func (window &optional log &key damage-rects)
   (check-type window gui-window:lisp-window)
   (unless (and gui-app:*client* (gui-app:client-draw gui-app:*client*))
     (error "You forgot to set the draw function in the GUI client "))
@@ -140,7 +144,8 @@
          (width (or (car dims) 150))
          (height (or (cdr dims) 100))
          (surface (cairo:create-image-surface :argb32 width height))
-         (context (cairo:create-context surface)))
+         (context (cairo:create-context surface))
+         (*last-damage-rects* damage-rects))
     (unwind-protect
          (let ((cairo:*context* context))
            (funcall (gui-app:client-draw gui-app:*client*) window)
