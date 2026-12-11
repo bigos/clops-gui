@@ -10,6 +10,7 @@
    #:load-png-surface
    #:simulate-draw-func
    #:with-clip-rect
+   #:with-damage-clip
    #:with-png-surface))
 
 (in-package #:gui-drawing)
@@ -85,6 +86,56 @@
               (cairo:clip)
               ,@body)
          (cairo:restore)))))
+
+(defun %rect-plist-from-any (rect)
+  "Return (:x X :y Y :w W :h H) if RECT is a valid plist or (x y w h) list with positive W and H."
+  (cond
+    ((and (listp rect) (keywordp (car rect)) (getf rect :x))
+     (let ((x (getf rect :x))
+           (y (getf rect :y))
+           (w (getf rect :w))
+           (h (getf rect :h)))
+       (when (and (realp x) (realp y) (realp w) (realp h)
+                  (> w 0) (> h 0))
+         (list :x x :y y :w w :h h))))
+    ((and (listp rect) (= (length rect) 4) (every #'realp rect))
+     (destructuring-bind (x y w h) rect
+       (when (and (> w 0) (> h 0))
+         (list :x x :y y :w w :h h))))
+    (t nil)))
+
+(defun %apply-damage-rects-clip (damage-rects)
+  "Add valid damage rectangles from DAMAGE-RECTS to the active Cairo path and clip to them.
+Returns T if at least one clip rectangle was applied, or NIL otherwise."
+  (let ((valid-rects (loop for r in damage-rects
+                           for norm = (%rect-plist-from-any r)
+                           when norm collect norm)))
+    (when (and valid-rects cairo:*context*)
+      (dolist (r valid-rects)
+        (cairo:rectangle (getf r :x)
+                         (getf r :y)
+                         (getf r :w)
+                         (getf r :h)))
+      (cairo:clip)
+      t)))
+
+(defmacro with-damage-clip ((damage-rects) &body body)
+  "If DAMAGE-RECTS contains valid rectangles and CAIRO:*CONTEXT* is active,
+save Cairo state, clip to the union of DAMAGE-RECTS, run BODY, and restore state.
+Otherwise run BODY directly without clipping."
+  (let ((rects-sym (gensym "DAMAGE-RECTS"))
+        (clipped-sym (gensym "CLIPPED-P")))
+    `(let* ((,rects-sym ,damage-rects)
+            (,clipped-sym (and ,rects-sym cairo:*context*)))
+       (if ,clipped-sym
+           (progn
+             (cairo:save)
+             (unwind-protect
+                  (progn
+                    (when (%apply-damage-rects-clip ,rects-sym)
+                      ,@body))
+               (cairo:restore)))
+           (progn ,@body)))))
 
 (defun draw-surface (surface x y &key width height alpha)
   "Draw SURFACE at (X, Y) in the current Cairo context.
