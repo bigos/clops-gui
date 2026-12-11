@@ -129,11 +129,22 @@
      (destructuring-bind (dx dy) args
        (declare (ignore dx))
        (when *model*
-         ;; Scroll up to grow, scroll down to shrink
-         (let ((delta (* dy 10)))
-           (when (> (boxes:grw *model*) 20) ; Keep a minimum size
-             (setf (boxes:grw *model*) (+ (boxes:grw *model*) delta)
-                   (boxes:grh *model*) (+ (boxes:grh *model*) delta)))))))
+         ;; Scroll up to grow, scroll down to shrink (clamped to min 20x20)
+         (let ((delta (round (* dy 10))))
+           (setf (boxes:grw *model*) (max 20 (+ (boxes:grw *model*) delta))
+                 (boxes:grh *model*) (max 20 (+ (boxes:grh *model*) delta)))))))
+
+    (:menu-simple
+     ;; args: (menu-item)
+     (destructuring-bind (menu-item) args
+       (cond ((string= menu-item "reset")
+              (when *model*
+                (setf (boxes:bbx *model*) 100
+                      (boxes:bby *model*) 100
+                      (boxes:grw *model*) 100
+                      (boxes:grh *model*) 100)))
+             ((string= menu-item "quit")
+              (gui-window-gtk:close-all-windows-and-quit)))))
 
     (:resize
      ;; args: (new-width new-height)
@@ -196,6 +207,10 @@
 
 (defun experimental-run ()
   (let ((window (experiment-init)))
+    (setf (boxes:bbx *model*) 100
+          (boxes:bby *model*) 100
+          (boxes:grw *model*) 100
+          (boxes:grh *model*) 100)
     ;; 1. Resize window
     (process-gtk-event window :resize '(800 600))
 
