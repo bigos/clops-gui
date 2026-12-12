@@ -70,29 +70,44 @@
 (defun %kebab->snake (str)
   (substitute #\_ #\- (string-downcase str)))
 
-(defun %candidate-member-names (upper)
+(defun %strip-type-prefix (trimmed)
+  (let ((prefixes '("APPLICATION-WINDOW-"
+                    "DRAWING-AREA-"
+                    "GESTURE-SINGLE-"
+                    "FILE-DIALOG-"
+                    "ABOUT-DIALOG-"
+                    "APPLICATION-"
+                    "WIDGET-"
+                    "WINDOW-"
+                    "BOX-"
+                    "ROOT-")))
+    (or (loop for pfx in prefixes
+              when (and (> (length trimmed) (length pfx))
+                        (string= pfx trimmed :end2 (length pfx)))
+                return (subseq trimmed (length pfx)))
+        trimmed)))
+
+(defun %strip-prefix-and-p (upper)
   (let* ((trimmed (if (and (> (length upper) 2)
                            (char= (char upper (- (length upper) 2)) #\-)
                            (char= (char upper (1- (length upper))) #\P))
                       (subseq upper 0 (- (length upper) 2))
                       upper))
-         (parts (uiop:split-string trimmed :separator '(#\-)))
-         (no-prefix (if (and (> (length parts) 1)
-                             (member (first parts)
-                                     '("APPLICATION" "WIDGET" "WINDOW" "BOX"
-                                       "DRAWING-AREA" "GESTURE-SINGLE"
-                                       "FILE-DIALOG" "ABOUT-DIALOG" "ROOT")
-                                     :test #'string=))
-                        (rest parts)
-                        parts))
-         (snake-full (%kebab->snake trimmed))
-         (snake-short (%kebab->snake (format nil "~{~A~^-~}" no-prefix)))
-         (get-snake (concatenate 'string "get_" snake-short))
-         (set-snake (concatenate 'string "set_" snake-short)))
-    (remove-duplicates
-     (list snake-full snake-short get-snake set-snake
-           (string-downcase trimmed) (string-downcase (format nil "~{~A~^-~}" no-prefix)))
-     :test #'string=)))
+         (short-name (%strip-type-prefix trimmed)))
+    (values trimmed
+            (%kebab->snake trimmed)
+            (%kebab->snake short-name))))
+
+(defun %candidate-member-names (upper)
+  (multiple-value-bind (trimmed snake-full snake-short)
+      (%strip-prefix-and-p upper)
+    (let ((get-snake (concatenate 'string "get_" snake-short))
+          (set-snake (concatenate 'string "set_" snake-short)))
+      (remove-duplicates
+       (list snake-full snake-short get-snake set-snake
+             (string-downcase trimmed)
+             (%kebab->snake (%strip-type-prefix trimmed)))
+       :test #'string=))))
 
 (defun %try-nget (target &rest path)
   (handler-case
@@ -144,38 +159,41 @@
       (t
        (apply (symbol-function (%gir-sym pkg-name fn-name)) args)))))
 
+(defun %try-set-gir-property (target prop-name value)
+  (let ((kw (intern (string-upcase (string prop-name)) :keyword)))
+    (handler-case
+        (progn
+          (setf (gir:property target kw) value)
+          (values t value))
+      (error () (values nil nil)))))
+
 (defun %gir-setf (pkg-name fn-name value &rest args)
   (if (eql pkg-name :gtk4)
       (let* ((ns (%gtk4-ns-value))
              (name (string-upcase (string fn-name)))
              (target (first args))
              (rest-args (rest args)))
-        (or (when (and target
-                       (typep target '(or gir::object-instance gir::struct-instance)))
-              (loop for cand in (%candidate-member-names name)
-                    for setter-fn = (let ((m (%try-nget target cand)))
-                                      (when (and m (fboundp `(setf ,m)))
-                                        (fdefinition `(setf ,m))))
-                    when setter-fn
-                      return (apply setter-fn value rest-args)
-                    finally
-                      (let* ((snake (%kebab->snake name))
-                             (parts (uiop:split-string name :separator '(#\-)))
-                             (short-snake (if (> (length parts) 1)
-                                              (%kebab->snake (format nil "~{~A~^-~}" (rest parts)))
-                                              snake))
-                             (set-method (or (%try-nget target (concatenate 'string "set_" short-snake))
-                                             (%try-nget target (concatenate 'string "set_" snake)))))
-                        (when (functionp set-method)
-                          (return (apply set-method (append rest-args (list value)))))
-                        (loop for prop-cand in (list short-snake snake)
-                              do (handler-case
-                                     (progn
-                                       (setf (gir:property target (intern (string-upcase prop-cand) :keyword)) value)
-                                       (return value))
-                                   (error () nil))))))
-            (apply (fdefinition `(setf ,(funcall (find-symbol "NGET" :gir) ns name)))
-                   value args)))
+        (multiple-value-bind (_trimmed snake-full snake-short)
+            (%strip-prefix-and-p name)
+          (declare (ignore _trimmed))
+          (if (and target
+                   (typep target '(or gir::object-instance gir::struct-instance)))
+              (let ((set-method (or (%try-nget target (concatenate 'string "set_" snake-short))
+                                    (%try-nget target (concatenate 'string "set_" snake-full)))))
+                (cond
+                  ((functionp set-method)
+                   (apply set-method (append rest-args (list value))))
+                  ((nth-value 0 (%try-set-gir-property target snake-short value))
+                   value)
+                  ((nth-value 0 (%try-set-gir-property target snake-full value))
+                   value)
+                  (t
+                   (warn "Ignoring unsupported GTK4 property or method ~A on ~S" name target)
+                   value)))
+              (let ((ns-setter (%try-nget ns name)))
+                (if (functionp ns-setter)
+                    (apply ns-setter (append args (list value)))
+                    (error "Unable to set GTK4 ~A" name))))))
       (apply (fdefinition `(setf ,(%gir-sym pkg-name fn-name))) value args)))
 
 (defun %gir-val (pkg-name sym-name)
