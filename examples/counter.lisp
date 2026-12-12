@@ -182,15 +182,24 @@
   (gui-window:redraw-canvas lisp-window (format nil "~A" event)))
 
 ;;; === main & simulation ======================================================
+(defun %gio-make-menu ()
+  (let* ((pkg (or (find-package :gio)
+                  (error "GIO package is not loaded yet")))
+         (sym (or (find-symbol "MAKE-MENU" pkg)
+                  (error "GIO:MAKE-MENU is not defined yet"))))
+    (funcall (symbol-function sym))))
+
 (defun menu-bar (app lisp-window)
-  (let ((menu (gui-menu:build-items
-               (gui-menu:prepare-submenu
-                "Counter"
-                (gui-menu:prepare-section
-                 nil
-                 (gui-menu:build-items
-                  (gui-menu:prepare-item-simple lisp-window app nil "Reset" "reset")
-                  (gui-menu:prepare-item-simple lisp-window app nil "Quit" "quit")))))))
+  (let ((menu (%gio-make-menu)))
+    (gui-menu:build-menu
+     menu
+     (gui-menu:prepare-submenu
+      "Counter"
+      (gui-menu:prepare-section
+       nil
+       (gui-menu:build-items
+        (gui-menu:prepare-item-simple lisp-window app menu "Reset" "reset")
+        (gui-menu:prepare-item-simple lisp-window app menu "Quit" "quit")))))
     menu))
 
 (defun init (&optional (initial-value 0))
