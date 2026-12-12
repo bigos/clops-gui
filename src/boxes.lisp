@@ -366,12 +366,7 @@
   (multiple-value-bind (text-fragments line-height computed-height)
       (wrapped-text-layout (text node) (width node))
     (let ((draw-height (or (height node) computed-height)))
-      (gui-color:set-rgba (color node))
-      (cairo:rectangle (x (coordinates-absolute node))
-                       (y (coordinates-absolute node))
-                       (width node)
-                       draw-height)
-      (cairo:fill-path)
+      (%fill-node-rect node draw-height)
       (loop for tf in text-fragments
             for line = 1 then (1+ line)
             do (cairo:move-to (x (coordinates-absolute node))
@@ -401,13 +396,7 @@
   (%ensure-absolute-coordinates node))
 
 (defmethod render ((node node-character))
-  (gui-color:set-rgba (color node))
-  (cairo:rectangle (x (coordinates-absolute node))
-                   (y (coordinates-absolute node))
-                   (width node)
-                   (height node))
-  (cairo:fill-path)
-
+  (%fill-node-rect node (height node))
   (cairo:select-font-face (font-face node) (font-slant node) (font-weight node))
   (cairo:set-font-size (font-size node))
   (cairo:move-to (x (coordinates-absolute node))
@@ -415,7 +404,6 @@
                     (1+ (floor (* (/ 3 4) (font-size node))))))
   (gui-color:set-rgba (font-color node))
   (cairo:show-text (format nil "~A" (bchar node)))
-  ;; frame
   (when (mouse-over-p node)
     (render-frame node)))
 
