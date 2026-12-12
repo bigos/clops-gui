@@ -288,4 +288,6 @@ Otherwise run BODY directly without clipping."
                           (uiop:temporary-directory)
                           log)))))
       (cairo:destroy context)
-      (cairo:destroy surface))))
+      (cairo:destroy surface))))[cite: 8]
+
+Waiting for your next instruction.
