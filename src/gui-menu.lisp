@@ -17,92 +17,116 @@
 
 (in-package #:gui-menu)
 
+(defun %pkg-sym (pkg-name sym-name)
+  (let* ((pkg (or (find-package pkg-name)
+                  (error "~A package is not loaded yet" pkg-name)))
+         (sym (or (find-symbol (string sym-name) pkg)
+                  (error "~A:~A is not defined yet" pkg-name sym-name))))
+    sym))
+
+(defun %pkg-call (pkg-name fn-name &rest args)
+  (apply (symbol-function (%pkg-sym pkg-name fn-name)) args))
+
+(defun %pkg-setf (pkg-name fn-name value &rest args)
+  (apply (fdefinition `(setf ,(%pkg-sym pkg-name fn-name))) value args))
+
 (defun %menu-item-p (item)
   "True when ITEM is a GIO MenuItem."
-  (typep item 'gio:menu-item))
+  (let ((cls (find-class (%pkg-sym :gio "MENU-ITEM") nil)))
+    (and cls (typep item cls))))
 
 (defun prepare-radio-action (lisp-window app action-name default)
   (let ((action
-          (gio:make-stateful-simple-action :name action-name
-                                           :parameter-type (glib:make-variant-type
-                                                            :type-string "s")
-                                           :state (glib:make-string-variant
-                                                   :string default))))
-    (gio:action-map-add-action app action)
-    (gtk4:connect action "activate"
-                  (lambda (event parameter)
-                    (declare (ignore event))
-                    (gio:action-change-state action parameter)
-                    (gui-events:de-menu-radio lisp-window
-                                            action-name
-                                            (glib:variant-string
-                                             (gio:action-state action)))))
-    (gobj:object-unref action)))
+          (%pkg-call :gio "MAKE-STATEFUL-SIMPLE-ACTION"
+                     :name action-name
+                     :parameter-type (%pkg-call :glib "MAKE-VARIANT-TYPE"
+                                                :type-string "s")
+                     :state (%pkg-call :glib "MAKE-STRING-VARIANT"
+                                        :string default))))
+    (%pkg-call :gio "ACTION-MAP-ADD-ACTION" app action)
+    (%pkg-call :gtk4 "CONNECT" action "activate"
+               (lambda (event parameter)
+                 (declare (ignore event))
+                 (%pkg-call :gio "ACTION-CHANGE-STATE" action parameter)
+                 (gui-events:de-menu-radio lisp-window
+                                         action-name
+                                         (%pkg-call :glib "VARIANT-STRING"
+                                                    (%pkg-call :gio "ACTION-STATE" action)))))
+    (%pkg-call :gobj "OBJECT-UNREF" action)))
 
 (defun prepare-item-radio (lisp-window app menu label action-name string)
   (declare (ignore lisp-window app))
-  (let ((item (gio:make-menu-item :model menu
-                                  :label label
-                                  :detailed-action (format nil "app.~A" action-name))))
-    (setf (gio:menu-item-action-and-target-value item)
-          (list (format nil "app.~A" action-name)
-                (glib:make-string-variant :string string)))
+  (let ((item (%pkg-call :gio "MAKE-MENU-ITEM"
+                         :model menu
+                         :label label
+                         :detailed-action (format nil "app.~A" action-name))))
+    (%pkg-setf :gio "MENU-ITEM-ACTION-AND-TARGET-VALUE"
+               (list (format nil "app.~A" action-name)
+                     (%pkg-call :glib "MAKE-STRING-VARIANT" :string string))
+               item)
     item))
 
 (defun prepare-item-bool (lisp-window app menu label action-name default &key (disabled nil))
-  (let ((action (gio:make-stateful-simple-action :name action-name
-                                                 :parameter-type nil
-                                                 :state (glib:make-boolean-variant
-                                                         :value default))))
+  (let ((action (%pkg-call :gio "MAKE-STATEFUL-SIMPLE-ACTION"
+                           :name action-name
+                           :parameter-type nil
+                           :state (%pkg-call :glib "MAKE-BOOLEAN-VARIANT"
+                                              :value default))))
     (when disabled
-      (setf (gio:simple-action-enabled-p action) nil))
-    (gio:action-map-add-action app action)
+      (%pkg-setf :gio "SIMPLE-ACTION-ENABLED-P" nil action))
+    (%pkg-call :gio "ACTION-MAP-ADD-ACTION" app action)
 
-    (gtk4:connect action "activate"
-                  (lambda (event parameter)
-                    (declare (ignore event parameter))
-                    (let ((next-val (if (zerop (glib:variant-hash (gio:action-state action)))
-                                        t
-                                        nil)))
-                      (gio:action-change-state action
-                                               (glib:make-boolean-variant :value next-val))
-                      (gui-events:de-menu-bool lisp-window
-                                             action-name
-                                             (glib:variant-hash (gio:action-state action))))))
-    (gobj:object-unref action))
+    (%pkg-call :gtk4 "CONNECT" action "activate"
+               (lambda (event parameter)
+                 (declare (ignore event parameter))
+                 (let ((next-val (if (zerop (%pkg-call :glib "VARIANT-HASH"
+                                                       (%pkg-call :gio "ACTION-STATE" action)))
+                                     t
+                                     nil)))
+                   (%pkg-call :gio "ACTION-CHANGE-STATE"
+                              action
+                              (%pkg-call :glib "MAKE-BOOLEAN-VARIANT" :value next-val))
+                   (gui-events:de-menu-bool lisp-window
+                                          action-name
+                                          (%pkg-call :glib "VARIANT-HASH"
+                                                     (%pkg-call :gio "ACTION-STATE" action))))))
+    (%pkg-call :gobj "OBJECT-UNREF" action))
 
-  (gio:make-menu-item :model menu
-                      :label label
-                      :detailed-action (format nil "app.~A" action-name)))
+  (%pkg-call :gio "MAKE-MENU-ITEM"
+             :model menu
+             :label label
+             :detailed-action (format nil "app.~A" action-name)))
 
 (defun prepare-item-simple (lisp-window app menu label action-name &key (disabled nil))
-  (let ((action (gio:make-simple-action :name action-name
-                                        :parameter-type nil)))
+  (let ((action (%pkg-call :gio "MAKE-SIMPLE-ACTION"
+                           :name action-name
+                           :parameter-type nil)))
     (when disabled
-      (setf (gio:simple-action-enabled-p action) nil))
-    (gio:action-map-add-action app action)
+      (%pkg-setf :gio "SIMPLE-ACTION-ENABLED-P" nil action))
+    (%pkg-call :gio "ACTION-MAP-ADD-ACTION" app action)
 
-    (gtk4:connect action "activate"
-                  (lambda (event parameter)
-                    (declare (ignore event parameter))
-                    (gui-events:de-menu-simple lisp-window action-name)))
-    (gobj:object-unref action))
+    (%pkg-call :gtk4 "CONNECT" action "activate"
+               (lambda (event parameter)
+                 (declare (ignore event parameter))
+                 (gui-events:de-menu-simple lisp-window action-name)))
+    (%pkg-call :gobj "OBJECT-UNREF" action))
 
-  (gio:make-menu-item :model menu
-                      :label label
-                      :detailed-action (format nil "app.~A" action-name)))
+  (%pkg-call :gio "MAKE-MENU-ITEM"
+             :model menu
+             :label label
+             :detailed-action (format nil "app.~A" action-name)))
 
 (defun prepare-section (label section)
-  (gio:make-section-menu-item
-   :label label
-   :section section))
+  (%pkg-call :gio "MAKE-SECTION-MENU-ITEM"
+             :label label
+             :section section))
 
 (defun prepare-submenu (label &rest submenu-items)
   (list :submenu label
         (apply #'build-items submenu-items)))
 
 (defun build-items (&rest items)
-  (let ((submenu (gio:make-menu)))
+  (let ((submenu (%pkg-call :gio "MAKE-MENU")))
     (apply #'build-menu submenu items)
     submenu))
 
@@ -110,10 +134,10 @@
   (loop for i in items
         do (cond
              ((%menu-item-p i)
-              (gio:menu-append-item submenu i))
+              (%pkg-call :gio "MENU-APPEND-ITEM" submenu i))
              ((and (consp i)
                    (eq :submenu (first i)))
-              (gio:menu-append-submenu submenu (second i) (third i)))
+              (%pkg-call :gio "MENU-APPEND-SUBMENU" submenu (second i) (third i)))
              (t
               (error "unexpected menu item or option ~S" i)))))
 
