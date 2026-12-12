@@ -222,30 +222,6 @@ Otherwise run BODY directly without clipping."
                (cairo:paint)))
       (cairo:restore))))
 
-(defparameter *text-extents-fn* nil
-  "Optional function of (text font-face font-size) returning (values xb yb width height).
-When NIL, uses Cairo text extents on a live or temporary image-surface context.")
-
-(defun measure-text (text &key (font-face "Ubuntu Mono") (font-size 18))
-  "Return (values xb yb width height) for TEXT using *TEXT-EXTENTS-FN* or Cairo."
-  (check-type text string)
-  (if *text-extents-fn*
-      (funcall *text-extents-fn* text font-face font-size)
-      (flet ((compute ()
-               (cairo:select-font-face font-face :normal :normal)
-               (cairo:set-font-size font-size)
-               (cairo:text-extents text)))
-        (if cairo:*context*
-            (compute)
-            (let* ((surface (cairo:create-image-surface :argb32 1 1))
-                   (ctx (cairo:create-context surface)))
-              (unwind-protect
-                   (let ((cairo:*context* ctx))
-                     (compute))
-                (cairo:destroy ctx)
-                (cairo:destroy surface)))))))
-
-
 ;;; drawing callback ===========================================================
 (cffi:defcallback %draw-func :void ((area :pointer)
                                     (cr :pointer)
