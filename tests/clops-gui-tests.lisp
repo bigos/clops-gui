@@ -667,6 +667,15 @@ SECONDS. SBCL only."
     (is (equal (list col) (hovered-nodes 40 85 col c1 c2 c3)))
     (is (null (hovered-nodes 200 200 col c1 c2 c3)))))
 
+(test sum-children-dimension-handles-nil-dimensions
+      "%SUM-CHILDREN-DIMENSION treats NIL child dimensions as 0."
+      (let* ((row (boxes:make-node-right 0 0 0 0 "gray"))
+             (c1 (boxes:make-node-auto nil 10 "red"))
+             (c2 (boxes:make-node-auto 25 nil "green")))
+        (boxes:add-children row (list c1 c2))
+        (is (= 25 (boxes:width row)))
+        (is (= 10 (boxes:height row)))))
+
 ;;; ========================= boxes string-in-width ============================
 ;;; STRING-IN-WIDTH returns (values text width height): the leading part of TEXT
 ;;; that fits in BOX-WIDTH minus a 16px margin, plus its measured size. Widths
@@ -1319,3 +1328,80 @@ clamp-damage-rect, bounding-damage-rect, and active-damage-rects-for-window."
          (lambda (val) (setf cancelled val)))
         (is (null selected))
         (is (equal (gui-window-gtk::closed-value) cancelled))))
+
+;;; ============================ ancestor coordinates ==========================
+(test nested-hit-testing-updates-ancestor-coordinates
+  "MOUSE-OVER-P / UNDER-MOUSE-P reflects ancestor position changes on nested boxes."
+  (let* ((boxes:*model* (boxes:make-model))
+         (root (boxes:make-node-right 10 20 100 100 "gray"))
+         (mid (boxes:make-node-down 5 5 50 50 "blue"))
+         (leaf (boxes:make-node 10 10 20 20 "red")))
+    (boxes:add-child root mid)
+    (boxes:add-child mid leaf)
+    ;; ADD-CHILD sets relative coords to (0 . 0) for each single child;
+    ;; initial leaf abs coords: (10 . 20), size 20x20 -> x 10..30, y 20..40.
+    (setf (boxes:mouse-position boxes:*model*) '(15 . 25))
+    (is-true (boxes:mouse-over-p leaf))
+
+    ;; Move root without manually calling ABSOLUTE-COORDINATES on ancestors first
+    (setf (boxes:coordinates-relative root) (boxes:make-coordinates-relative 100 200))
+    ;; Old spot should no longer hit leaf; new spot (100..120, 200..220) should
+    (is-false (boxes:mouse-over-p leaf))
+    (setf (boxes:mouse-position boxes:*model*) '(110 . 210))
+    (is-true (boxes:mouse-over-p leaf))))
+
+(test render-nil-color-and-uncomputed-absolute-coordinates
+  "RENDER handles NIL box color and computes coordinates-absolute automatically."
+  (with-cairo-context
+    (let ((txt (make-instance 'boxes:node-text
+                              :coordinates-relative (boxes:make-coordinates-relative 10 20)
+                              :width 120
+                              :height 30
+                              :color nil
+                              :text "hi"
+                              :wrap 'truncate))
+          (ch (make-instance 'boxes:node-character
+                             :coordinates-relative (boxes:make-coordinates-relative 15 25)
+                             :width 20
+                             :height 20
+                             :color nil
+                             :bchar #\X)))
+      (is-true (progn (boxes:render txt) t))
+      (is-true (progn (boxes:render ch) t))
+      (is (= 10 (boxes:x (boxes:coordinates-absolute txt))))
+      (is (= 25 (boxes:y (boxes:coordinates-absolute ch)))))))
+
+(test nested-containers-grow-children-before-parent-sizes
+      "GROW on a parent container grows child containers so outer dimensions reflect nested children."
+      (let* ((outer (boxes:make-node-right 0 0 0 0 "gray"))
+             (col1 (boxes:make-node-down 0 0 0 0 "red"))
+             (col2 (boxes:make-node-down 0 0 0 0 "green"))
+             (leaf1 (boxes:make-node-auto 20 15 "white"))
+             (leaf2 (boxes:make-node-auto 20 25 "white"))
+             (leaf3 (boxes:make-node-auto 35 10 "white")))
+        (setf (boxes:children col1) (list leaf1 leaf2))
+        (setf (boxes:parent leaf1) col1
+              (boxes:parent leaf2) col1)
+        (setf (boxes:children col2) (list leaf3))
+        (setf (boxes:parent leaf3) col2)
+        (boxes:add-children outer (list col1 col2))
+        ;; col1 -> 20x40, col2 -> 35x10 => outer -> (20+35)x40 = 55x40
+        (is (= 55 (boxes:width outer)))
+        (is (= 40 (boxes:height outer)))))
+
+(test render-frame-guards-missing-dimensions-and-coords
+      "RENDER-FRAME safely skips drawing when width, height, or coordinates-absolute is missing."
+      (with-cairo-context
+          (let ((box (boxes:make-node 10 20 30 40 "gray")))
+            (boxes:absolute-coordinates box)
+            (is-true (progn (boxes:render-frame box) t))
+
+            (setf (boxes:width box) nil)
+            (is-true (progn (boxes:render-frame box) t))
+
+            (setf (boxes:width box) 30
+                  (boxes:height box) nil)
+            (is-true (progn (boxes:render-frame box) t))
+
+            (slot-makunbound box 'boxes:coordinates-absolute)
+            (is-true (progn (boxes:render-frame box) t)))))
