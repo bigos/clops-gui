@@ -17,9 +17,15 @@
 
 (in-package #:gui-menu)
 
-(defun %gio-ns ()
+(defun %gir-require (ns-name version)
   (let ((req (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir))))
-    (funcall req "Gio" "2.0")))
+    (funcall req ns-name version)))
+
+(defun %gio-ns ()
+  (%gir-require "Gio" "2.0"))
+
+(defun %glib-ns ()
+  (%gir-require "GLib" "2.0"))
 
 (defun %gio-ctor (type-name &optional (ctor-name "new"))
   (gir:nget (%gio-ns) type-name ctor-name))
@@ -39,25 +45,24 @@
 
 (defun %menu-item-p (item)
   "True when ITEM is a GIO MenuItem."
-  (let ((cls (gir:nget (%gio-ns) "MenuItem")))
-    (and cls (typep item cls))))
+  (and (typep item 'gir::object-instance)
+       (eq (gir:gir-class-of item)
+           (gir:nget (%gio-ns) "MenuItem"))))
 
 (defun %make-menu ()
   (funcall (%gio-ctor "Menu" "new")))
 
 (defun %make-menu-item (&key model label detailed-action)
-  (let ((item (funcall (%gio-ctor "MenuItem" "new"))))
-    (when label
-      (gir:invoke item "set_label" label))
-    (when detailed-action
-      (gir:invoke item "set_detailed_action" detailed-action))
+  (let ((item (funcall (%gio-ctor "MenuItem" "new")
+                       (or label "")
+                       (or detailed-action ""))))
     (when model
       (gir:invoke model "append_item" item))
     item))
 
 (defun %make-section-menu-item (&key label section)
   (let ((ctor (gir:nget (%gio-ns) "MenuItem" "new_section")))
-    (funcall ctor label section)))
+    (funcall ctor (or label "") section)))
 
 (defun prepare-radio-action (lisp-window app action-name default)
   (let ((action
@@ -80,13 +85,13 @@
 
 (defun prepare-item-radio (lisp-window app menu label action-name string)
   (declare (ignore lisp-window app))
-  (let ((item (%make-menu-item :model menu
-                              :label label
-                              :detailed-action (format nil "app.~A" action-name))))
-    (%pkg-setf :gio "MENU-ITEM-ACTION-AND-TARGET-VALUE"
-               (list (format nil "app.~A" action-name)
-                     (%pkg-call :glib "MAKE-STRING-VARIANT" :string string))
-               item)
+  (let* ((detailed-action (format nil "app.~A" action-name))
+         (item (%make-menu-item :model menu
+                                :label label
+                                :detailed-action detailed-action))
+         (variant-ctor (gir:nget (%glib-ns) "Variant" "new_string"))
+         (target-variant (funcall variant-ctor string)))
+    (gir:invoke item "set_action_and_target_value" detailed-action target-variant)
     item))
 
 (defun prepare-item-bool (lisp-window app menu label action-name default &key (disabled nil))

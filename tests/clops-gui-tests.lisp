@@ -29,14 +29,9 @@
       ((string= op "MAKE-MENU")
        (funcall (gir:nget gio "Menu" "new")))
       ((string= op "MAKE-MENU-ITEM")
-       (let ((item (funcall (gir:nget gio "MenuItem" "new")))
-             (label (getf args :label))
-             (detailed-action (getf args :detailed-action)))
-         (when label
-           (gir:invoke item "set_label" label))
-         (when detailed-action
-           (gir:invoke item "set_detailed_action" detailed-action))
-         item))
+       (let ((label (or (getf args :label) ""))
+             (detailed-action (or (getf args :detailed-action) "")))
+         (funcall (gir:nget gio "MenuItem" "new") label detailed-action)))
       (t
        (error "Unsupported GIO test operation ~S" fn-name)))))
 

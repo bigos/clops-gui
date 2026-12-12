@@ -1,3 +1,15 @@
+(in-package #:cl-user)
+
+(defpackage #:gui-color
+  (:use #:cl)
+  (:export
+   #:*rgba-cache*
+   #:gdk-rgba
+   #:color-to-rgba
+   #:clear-rgba-cache
+   #:rgba-for-color
+   #:set-rgba))
+
 (in-package #:gui-color)
 
 (defparameter *rgba-cache* (make-hash-table :test #'equal))
@@ -18,7 +30,7 @@
       (let ((pointer (make-instance 'gir::struct-instance
                                     :class (gir:nget gdk-ns "RGBA")
                                     :this rgba)))
-        (let ((valid-color (gir:invoke pointer "parse" color)))
+        (let ((valid-color (funcall (gir:nget pointer "parse") color)))
           (cffi:with-foreign-slots ((red green blue alpha) rgba (:struct gdk-rgba))
             (list valid-color red green blue alpha)))))))
 

@@ -33,11 +33,9 @@
 (defvar *drag-offset-y* 0 "Y offset between mouse and box top-left corner.")
 
 (defun %gio-make-menu ()
-  (let* ((pkg (or (find-package :gio)
-                  (error "GIO package is not loaded yet")))
-         (sym (or (find-symbol "MAKE-MENU" pkg)
-                  (error "GIO:MAKE-MENU is not defined yet"))))
-    (funcall (symbol-function sym))))
+  (let* ((req (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir)))
+         (gio (funcall req "Gio" "2.0")))
+    (funcall (gir:nget gio "Menu" "new"))))
 
 (defun init ()
   (setf *model* (make-box-state)
@@ -67,8 +65,7 @@
            (<= y (+ by bh))))))
 
 ;;; === draw window ============================================================
-(defmethod draw-window ((window boxes-window))
-  (declare (ignore window))
+(defun %render-moving-boxes-scene ()
   (cairo:set-source-rgb 0.2 0.2 0.2)
   (cairo:paint)
 
@@ -92,6 +89,14 @@
       (cairo:set-font-size 20)
       (cairo:move-to (+ x 10) (+ y 30))
       (cairo:show-text "Drag me!"))))
+
+(defmethod draw-window ((window boxes-window))
+  (declare (ignore window))
+  (%render-moving-boxes-scene))
+
+(defmethod draw-window ((window gui-window:lisp-window))
+  (declare (ignore window))
+  (%render-moving-boxes-scene))
 
 ;;; === events =================================================================
 (defvar *sim-boxes-window* nil)
