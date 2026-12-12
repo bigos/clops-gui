@@ -324,9 +324,16 @@ SECONDS. SBCL only."
 ;;; wrapper object is not EQ to a fresh GIR:NGET result. The old implementation
 ;;; compared with EQ/EQUALP on the nget result and would return NIL here,
 ;;; which made BUILD-MENU error with "unexpected menu item or option".
+(defun %test-gio-call (fn-name &rest args)
+  (let* ((pkg (or (find-package :gio)
+                  (error "GIO package is not loaded yet")))
+         (sym (or (find-symbol (string fn-name) pkg)
+                  (error "GIO:~A is not defined yet" fn-name))))
+    (apply (symbol-function sym) args)))
+
 (test menu-item-p-recognizes-real-menu-items
   "A real GIO MenuItem is recognized; arbitrary gir objects and non-gir values are not."
-  (let ((item (gio:make-menu-item :label "Test" :detailed-action "app.test")))
+  (let ((item (%test-gio-call "MAKE-MENU-ITEM" :label "Test" :detailed-action "app.test")))
     (is-true (gui-menu::%menu-item-p item))
     (is-false (gui-menu::%menu-item-p "not a gir object"))
     (is-false (gui-menu::%menu-item-p 42))
@@ -334,16 +341,13 @@ SECONDS. SBCL only."
 
 (test build-menu-accepts-real-menu-items-and-submenus
   "BUILD-MENU recognizes menu items, submenu descriptors, and errors on garbage."
-  (let ((menu (gio:make-menu))
-        (item (gio:make-menu-item :label "Test" :detailed-action "app.test")))
-    ;; A real MenuItem is accepted
+  (let ((menu (%test-gio-call "MAKE-MENU"))
+        (item (%test-gio-call "MAKE-MENU-ITEM" :label "Test" :detailed-action "app.test")))
     (is-true (progn (gui-menu:build-menu menu item) t))
-    ;; A submenu descriptor is accepted
     (is-true (progn (gui-menu:build-menu
                      menu
                      (gui-menu:prepare-submenu "Sub" item))
                     t))
-    ;; Garbage is rejected
     (signals error (gui-menu:build-menu menu "not a menu item"))))
 
 ;;; ========================= end-to-end client dispatch =======================
@@ -986,18 +990,18 @@ coordinates computed. Returns (values column c1 c2)."
 
 ;;; ========================= gui-menu additional tests ========================
 (test prepare-section-and-build-items
-  "PREPARE-SECTION and BUILD-ITEMS construct valid GIO menu structures."
-  (let* ((item (gio:make-menu-item :label "Open" :detailed-action "app.open"))
-         (section-model (gui-menu:build-items item))
-         (section (gui-menu:prepare-section "File" section-model)))
-    (is-true (not (null section-model)))
-    (is-true (not (null section)))))
+      "PREPARE-SECTION and BUILD-ITEMS construct valid GIO menu structures."
+      (let* ((item (%test-gio-call "MAKE-MENU-ITEM" :label "Open" :detailed-action "app.open"))
+             (section-model (gui-menu:build-items item))
+             (section (gui-menu:prepare-section "File" section-model)))
+        (is-true (not (null section-model)))
+        (is-true (not (null section)))))
 
 (test prepare-item-radio-sets-action-and-target
-  "PREPARE-ITEM-RADIO creates a menu item targeting the expected action."
-  (let* ((menu (gio:make-menu))
-         (item (gui-menu:prepare-item-radio nil nil menu "Fast" "speed" "fast")))
-    (is-true (gui-menu::%menu-item-p item))))
+      "PREPARE-ITEM-RADIO creates a menu item targeting the expected action."
+      (let* ((menu (%test-gio-call "MAKE-MENU"))
+             (item (gui-menu:prepare-item-radio nil nil menu "Fast" "speed" "fast")))
+        (is-true (gui-menu::%menu-item-p item))))
 
 ;;; ========================= gui-window-gtk clipboard & focus =================
 (test clipboard-helpers-safe-without-active-display
