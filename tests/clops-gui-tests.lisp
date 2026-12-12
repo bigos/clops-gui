@@ -11,21 +11,34 @@
     (when (find-package :gir)
       (let ((req-fn (find-symbol "REQUIRE-NAMESPACE" :gir)))
         (when (and req-fn (fboundp req-fn))
-          (unless (find-package :gio)
-            (funcall req-fn "Gio" "2.0"))
-          (unless (find-package :gdk)
-            (funcall req-fn "Gdk" "4.0"))))))
+          (funcall req-fn "Gio" "2.0")
+          (funcall req-fn "Gdk" "4.0")))))
 
   (%ensure-gir-namespaces)
   (load (asdf:system-relative-pathname :clops-gui "examples/counter.lisp"))
   (load (asdf:system-relative-pathname :clops-gui "examples/moving-boxes.lisp")))
 
+(defun %test-gio-ns ()
+  (let ((req-fn (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir))))
+    (funcall req-fn "Gio" "2.0")))
+
 (defun %test-gio-call (fn-name &rest args)
-  (let* ((pkg (or (find-package :gio)
-                  (error "GIO package is not loaded yet")))
-         (sym (or (find-symbol (string fn-name) pkg)
-                  (error "GIO:~A is not defined yet" fn-name))))
-    (apply (symbol-function sym) args)))
+  (let ((gio (%test-gio-ns))
+        (op (string fn-name)))
+    (cond
+      ((string= op "MAKE-MENU")
+       (funcall (gir:nget gio "Menu" "new")))
+      ((string= op "MAKE-MENU-ITEM")
+       (let ((item (funcall (gir:nget gio "MenuItem" "new")))
+             (label (getf args :label))
+             (detailed-action (getf args :detailed-action)))
+         (when label
+           (gir:invoke item "set_label" label))
+         (when detailed-action
+           (gir:invoke item "set_detailed_action" detailed-action))
+         item))
+      (t
+       (error "Unsupported GIO test operation ~S" fn-name)))))
 
 (def-suite clops-gui-suite
   :description "Headless unit tests for clops-gui.")
@@ -558,7 +571,7 @@ SECONDS. SBCL only."
     (is (= 10 (boxes:x (boxes:coordinates-absolute c1))))
     (is (= 70 (boxes:x (boxes:coordinates-absolute c2))))
 
-    (setf (boxes:mouse-position boxes:*model*) '(60 . 30))
+    (setf (boxes:mouse-position boxes:*model*) '(25 . 30))
     (is-true (boxes:mouse-over-p c1))
     (is-false (boxes:mouse-over-p c2))
     (is-true (boxes:mouse-over-p row))))
