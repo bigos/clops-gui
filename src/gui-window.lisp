@@ -39,30 +39,6 @@
                         :documentation "Normalized damage rects active during the current draw pass")))
 
 ;;; ========================== window manipulation =============================
-;; (defun %normalize-damage-rect (rect)
-;;   "Normalize RECT (a plist (:x ... :y ... :w ... :h ...) or list (x y w h))
-;; into a plist (:x X :y Y :w W :h H) with numeric values, or return NIL if invalid."
-;;   (cond
-;;     ((and (listp rect) (keywordp (car rect)) (getf rect :x))
-;;      (let ((x (getf rect :x))
-;;            (y (getf rect :y))
-;;            (w (getf rect :w))
-;;            (h (getf rect :h)))
-;;        (when (and (realp x) (realp y) (realp w) (realp h)
-;;                   (> w 0) (> h 0))
-;;          (list :x x :y y :w w :h h))))
-;;     ((and (listp rect) (= (length rect) 4))
-;;      (destructuring-bind (x y w h) rect
-;;        (when (and (realp x) (realp y) (realp w) (realp h)
-;;                   (> w 0) (> h 0))
-;;          (list :x x :y y :w w :h h))))
-;;     (t nil)))
-
-;; (defun %normalize-damage-rects (damage-rects)
-;;   (when damage-rects
-;;     (loop for r in damage-rects
-;;           for norm = (%normalize-damage-rect r)
-;;           when norm collect norm)))
 
 (defun note-damage (window damage)
   "Queue one damage rect or a list of damage rects on WINDOW."
