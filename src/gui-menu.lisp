@@ -30,18 +30,8 @@
 (defun %gio-ctor (type-name &optional (ctor-name "new"))
   (gir:nget (%gio-ns) type-name ctor-name))
 
-(defun %pkg-sym (pkg-name sym-name)
-  (let* ((pkg (or (find-package pkg-name)
-                  (error "~A package is not loaded yet" pkg-name)))
-         (sym (or (find-symbol (string sym-name) pkg)
-                  (error "~A:~A is not defined yet" pkg-name sym-name))))
-    sym))
-
-(defun %pkg-call (pkg-name fn-name &rest args)
-  (apply (symbol-function (%pkg-sym pkg-name fn-name)) args))
-
-(defun %pkg-setf (pkg-name fn-name value &rest args)
-  (apply (fdefinition `(setf ,(%pkg-sym pkg-name fn-name))) value args))
+(defun %glib-ctor (type-name ctor-name)
+  (gir:nget (%glib-ns) type-name ctor-name))
 
 (defun %menu-item-p (item)
   "True when ITEM is a GIO MenuItem."
@@ -64,24 +54,28 @@
   (let ((ctor (gir:nget (%gio-ns) "MenuItem" "new_section")))
     (funcall ctor (or label "") section)))
 
+(defun %add-action-and-unref (app action)
+  (when app
+    (funcall (gir:nget app "add_action") action))
+  (funcall (gir:nget action "unref")))
+
 (defun prepare-radio-action (lisp-window app action-name default)
-  (let ((action
-          (%pkg-call :gio "MAKE-STATEFUL-SIMPLE-ACTION"
-                     :name action-name
-                     :parameter-type (%pkg-call :glib "MAKE-VARIANT-TYPE"
-                                                :type-string "s")
-                     :state (%pkg-call :glib "MAKE-STRING-VARIANT"
-                                        :string default))))
-    (%pkg-call :gio "ACTION-MAP-ADD-ACTION" app action)
-    (%pkg-call :gtk4 "CONNECT" action "activate"
-               (lambda (event parameter)
-                 (declare (ignore event))
-                 (%pkg-call :gio "ACTION-CHANGE-STATE" action parameter)
-                 (gui-events:de-menu-radio lisp-window
-                                         action-name
-                                         (%pkg-call :glib "VARIANT-STRING"
-                                                    (%pkg-call :gio "ACTION-STATE" action)))))
-    (%pkg-call :gobj "OBJECT-UNREF" action)))
+  (let* ((param-type (funcall (%glib-ctor "VariantType" "new") "s"))
+         (init-state (funcall (%glib-ctor "Variant" "new_string") default))
+         (action (funcall (%gio-ctor "SimpleAction" "new_stateful")
+                          action-name
+                          param-type
+                          init-state)))
+    (gir:connect action "activate"
+                 (lambda (source parameter)
+                   (declare (ignore source))
+                   (let* ((next-str (if parameter
+                                        (funcall (gir:nget parameter "get_string"))
+                                        default))
+                          (next-var (funcall (%glib-ctor "Variant" "new_string") next-str)))
+                     (funcall (gir:nget action "set_state") next-var)
+                     (gui-events:de-menu-radio lisp-window action-name next-str))))
+    (%add-action-and-unref app action)))
 
 (defun prepare-item-radio (lisp-window app menu label action-name string)
   (declare (ignore lisp-window app))
@@ -95,48 +89,39 @@
     item))
 
 (defun prepare-item-bool (lisp-window app menu label action-name default &key (disabled nil))
-  (let ((action (%pkg-call :gio "MAKE-STATEFUL-SIMPLE-ACTION"
-                           :name action-name
-                           :parameter-type nil
-                           :state (%pkg-call :glib "MAKE-BOOLEAN-VARIANT"
-                                              :value default))))
+  (let* ((init-state (funcall (%glib-ctor "Variant" "new_boolean") (if default t nil)))
+         (current-bool (if default t nil))
+         (action (funcall (%gio-ctor "SimpleAction" "new_stateful")
+                          action-name
+                          nil
+                          init-state)))
     (when disabled
-      (%pkg-setf :gio "SIMPLE-ACTION-ENABLED-P" nil action))
-    (%pkg-call :gio "ACTION-MAP-ADD-ACTION" app action)
-
-    (%pkg-call :gtk4 "CONNECT" action "activate"
-               (lambda (event parameter)
-                 (declare (ignore event parameter))
-                 (let ((next-val (if (zerop (%pkg-call :glib "VARIANT-HASH"
-                                                       (%pkg-call :gio "ACTION-STATE" action)))
-                                     t
-                                     nil)))
-                   (%pkg-call :gio "ACTION-CHANGE-STATE"
-                              action
-                              (%pkg-call :glib "MAKE-BOOLEAN-VARIANT" :value next-val))
-                   (gui-events:de-menu-bool lisp-window
-                                          action-name
-                                          (%pkg-call :glib "VARIANT-HASH"
-                                                     (%pkg-call :gio "ACTION-STATE" action))))))
-    (%pkg-call :gobj "OBJECT-UNREF" action))
+      (funcall (gir:nget action "set_enabled") nil))
+    (gir:connect action "activate"
+                 (lambda (source parameter)
+                   (declare (ignore source parameter))
+                   (let* ((next-bool (not current-bool))
+                          (next-var (funcall (%glib-ctor "Variant" "new_boolean") next-bool)))
+                     (setf current-bool next-bool)
+                     (funcall (gir:nget action "set_state") next-var)
+                     (gui-events:de-menu-bool lisp-window action-name next-bool))))
+    (%add-action-and-unref app action))
 
   (%make-menu-item :model menu
                   :label label
                   :detailed-action (format nil "app.~A" action-name)))
 
 (defun prepare-item-simple (lisp-window app menu label action-name &key (disabled nil))
-  (let ((action (%pkg-call :gio "MAKE-SIMPLE-ACTION"
-                           :name action-name
-                           :parameter-type nil)))
+  (let ((action (funcall (%gio-ctor "SimpleAction" "new")
+                         action-name
+                         nil)))
     (when disabled
-      (%pkg-setf :gio "SIMPLE-ACTION-ENABLED-P" nil action))
-    (%pkg-call :gio "ACTION-MAP-ADD-ACTION" app action)
-
-    (%pkg-call :gtk4 "CONNECT" action "activate"
-               (lambda (event parameter)
-                 (declare (ignore event parameter))
-                 (gui-events:de-menu-simple lisp-window action-name)))
-    (%pkg-call :gobj "OBJECT-UNREF" action))
+      (funcall (gir:nget action "set_enabled") nil))
+    (gir:connect action "activate"
+                 (lambda (source parameter)
+                   (declare (ignore source parameter))
+                   (gui-events:de-menu-simple lisp-window action-name)))
+    (%add-action-and-unref app action))
 
   (%make-menu-item :model menu
                   :label label
