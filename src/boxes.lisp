@@ -434,7 +434,7 @@
 (defun %pack-reverse-axis (children total-extent dimension make-coords)
   "Position CHILDREN from the trailing edge inward along an axis of TOTAL-EXTENT."
   (loop with used = 0
-        for child in (reverse children)
+        for child in children
         for extent = (or (funcall dimension child) 0)
         do (incf used extent)
            (setf (coordinates-relative child)
