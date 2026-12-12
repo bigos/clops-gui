@@ -1,52 +1,50 @@
 (defsystem "clops-gui"
-  :version "0.0.4"
-  :author "https://github.com/bigos"
+  :version "0.0.1"
+  :author "Jacek Podkanski <https://github.com/bigos>"
   :license "PUBLIC DOMAIN"
-  :depends-on (#:cl-gtk4
-               #:cl-gdk4
+  :homepage "https://github.com/bigos/clops-gui"
+  :depends-on (#:cl-gobject-introspection
                #:cl-glib
                #:cl-cairo2
-               #:cffi
-               #:alexandria
-               #:uiop
                #:serapeum
-               #:defclass-std)
-  :serial T
-  :components ((:module "src"
-                :components
-                ((:file "gui-color")
-                 (:file "gui-app")        ; Moved up to break the cycle
-                 (:file "gui-window")     ; Moved up
-                 (:file "gui-drawing")
-                 (:file "gui-events")
-                 (:file "gui-menu")
-                 (:file "gui-window-gtk"))))
+               #:defclass-std
+               #:bordeaux-threads)
+  :pathname "src/"
+  :serial t
+  :components ((:file "gui-color")
+               (:file "gui-app")
+               (:file "gui-window")
+               (:file "gui-drawing")
+               (:file "gui-events")
+               (:file "gui-menu")
+               (:file "gui-window-gtk"))
   :in-order-to ((test-op (test-op "clops-gui/tests")))
-  :description "Core GTK4/Cairo GUI runtime for clops")
+  :description "GTK4 wrapper for clops")
 
-;;; ----------------- boxes -------------------------
 (defsystem "clops-gui/boxes"
-  :version "0.0.4"
-  :author "https://github.com/bigos"
+  :version "0.0.1"
+  :author "Jacek Podkanski <https://github.com/bigos>"
   :license "PUBLIC DOMAIN"
+  :homepage "https://github.com/bigos/clops-gui"
   :depends-on (#:clops-gui
                #:cl-cairo2
-               #:alexandria
                #:serapeum
                #:defclass-std)
-  :serial T
-  :components ((:module "src"
-                :components
-                ((:file "bigos-macros")
-                 (:file "boxes"))))
-  :description "Box layout and character-node rendering for clops-gui")
+  :pathname "src/"
+  :serial t
+  :components ((:file "bigos-macros")
+               (:file "boxes"))
+  :description "Boxes layout engine for clops-gui")
 
-;;; ----------------- test --------------------------
-(asdf:defsystem "clops-gui/tests"
-  :depends-on (#:clops-gui #:clops-gui/boxes #:fiveam)
+(defsystem "clops-gui/tests"
+  :description "Tests for clops-gui"
+  :depends-on (#:clops-gui
+               #:clops-gui/boxes
+               #:fiveam)
   :pathname "tests/"
-  :serial T
+  :serial t
   :components ((:file "package")
                (:file "clops-gui-tests"))
   :perform (test-op (op c)
-                    (uiop:symbol-call :clops-gui-tests :run-the-tests)))
+            (unless (uiop:symbol-call :clops-gui-tests '#:run-the-tests)
+              (error "clops-gui tests failed"))))
