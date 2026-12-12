@@ -444,6 +444,30 @@ SECONDS. SBCL only."
           (is (equal '(150 150 110 110)
                      (multiple-value-list (moving-boxes:experimental-run))))))
 
+(test boxes-node-left-and-up-pack-from-trailing-edge
+  "NODE-LEFT and NODE-UP position children from the right/bottom edge inward."
+  (let* ((left-box (boxes:make-node-auto 0 0 "white"))
+         (c1 (boxes:make-node-auto 30 10 "red"))
+         (c2 (boxes:make-node-auto 50 20 "green")))
+    (change-class left-box 'boxes:node-left)
+    (boxes:add-children left-box (list c1 c2))
+    ;; Total width = 80: c2 (last, width 50) sits at x = 30, c1 (first, width 30) sits at x = 0
+    (is (= 80 (boxes:width left-box)))
+    (is (= 20 (boxes:height left-box)))
+    (is (= 30 (boxes:x (boxes:coordinates-relative c2))))
+    (is (= 0 (boxes:x (boxes:coordinates-relative c1)))))
+
+  (let* ((up-box (boxes:make-node-auto 0 0 "white"))
+         (u1 (boxes:make-node-auto 20 15 "blue"))
+         (u2 (boxes:make-node-auto 40 25 "yellow")))
+    (change-class up-box 'boxes:node-up)
+    (boxes:add-children up-box (list u1 u2))
+    ;; Total height = 40: u2 (last, height 25) sits at y = 15, u1 (first, height 15) sits at y = 0
+    (is (= 40 (boxes:width up-box)))
+    (is (= 40 (boxes:height up-box)))
+    (is (= 15 (boxes:y (boxes:coordinates-relative u2))))
+    (is (= 0 (boxes:y (boxes:coordinates-relative u1))))))
+
 ;;; ========================= gui-drawing ======================================
 (test simulate-draw-func-binds-cairo-context
   "Verify simulate-draw-func creates an active Cairo context and invokes draw hook."
