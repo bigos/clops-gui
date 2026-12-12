@@ -492,16 +492,20 @@
                  new-window))))
 
 (defun window-main (lisp-window)
-  (let ((app (%gir-call :gtk4 "MAKE-APPLICATION"
-                        :application-id "org.bigos.gtk4-example.better-menu"
-                        :flags (%gir-val :gio "+APPLICATION-FLAGS-FLAGS-NONE+"))))
+  (let* ((req (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir)))
+         (gtk (funcall req "Gtk" "4.0"))
+         (gio (funcall req "Gio" "2.0"))
+         (flags (gir:nget gio "ApplicationFlags" "flags_none"))
+         (app (funcall (gir:nget gtk "Application" "new")
+                       "org.bigos.gtk4-example.better-menu"
+                       flags)))
     (setf gui-app:*lisp-app* (gui-app:make-lisp-app app))
     (window-creation-from-main app *initial-title*
                                (and gui-app:*client* (gui-app:client-menu-bar gui-app:*client*))
                                lisp-window)
 
-    (let ((status (%gir-call :gtk4 "APPLICATION-RUN" app nil)))
-      (%gir-call :gobj "OBJECT-UNREF" app)
+    (let ((status (funcall (gir:nget app "run") nil)))
+      (funcall (gir:nget app "unref"))
       (setf gui-app:*lisp-app* nil)
       status)))
 
