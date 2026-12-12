@@ -39,17 +39,16 @@
                         :documentation "Normalized damage rects active during the current draw pass")))
 
 ;;; ========================== window manipulation =============================
-
 (defun note-damage (window damage)
   "Queue one damage rect or a list of damage rects on WINDOW."
   (check-type window lisp-window)
-  (let* ((items (if (and (listp damage)
-                         (or (keywordp (car damage))
-                             (and (= (length damage) 4)
-                                  (every #'realp damage))))
-                    (list damage)
+  (let* ((single (gui-drawing:normalize-damage-rect damage))
+         (items (if single
+                    (list single)
                     damage))
-         (new-rects (gui-drawing:normalize-damage-rects items)))
+         (new-rects (if single
+                        items
+                        (gui-drawing:normalize-damage-rects items))))
     (when new-rects
       (setf (damage-rects window)
             (append (damage-rects window) new-rects)))
