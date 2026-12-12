@@ -39,16 +39,16 @@
                         :documentation "Normalized damage rects active during the current draw pass")))
 
 ;;; ========================== window manipulation =============================
+(defun %call-gui-drawing (fn-name &rest args)
+  (apply #'uiop:symbol-call :gui-drawing fn-name args))
+
 (defun note-damage (window damage)
   "Queue one damage rect or a list of damage rects on WINDOW."
   (check-type window lisp-window)
-  (let* ((single (gui-drawing:normalize-damage-rect damage))
-         (items (if single
-                    (list single)
-                    damage))
+  (let* ((single (%call-gui-drawing :normalize-damage-rect damage))
          (new-rects (if single
-                        items
-                        (gui-drawing:normalize-damage-rects items))))
+                        (list single)
+                        (%call-gui-drawing :normalize-damage-rects damage))))
     (when new-rects
       (setf (damage-rects window)
             (append (damage-rects window) new-rects)))
@@ -92,7 +92,7 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
       (setf (active-damage-rects window) prev-active))))
 
 (defmethod redraw-canvas ((window lisp-window) &optional log &key damage-rects)
-  (let ((rects (gui-drawing:normalize-damage-rects damage-rects)))
+  (let ((rects (%call-gui-drawing :normalize-damage-rects damage-rects)))
     (etypecase (gir-window window)
       (null
        nil)
