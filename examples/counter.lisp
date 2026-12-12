@@ -82,14 +82,8 @@
     (cairo:stroke)
     (draw-centered-label label (+ x (/ w 2.0)) (+ y 28.0) 22 "black")))
 
-(defmethod draw-window ((window boxes-window))
-  (let* ((w (or (width window)
-                (car (gui-window:dimensions window))
-                gui-window-gtk:*initial-window-width*))
-         (h (or (height window)
-                (cdr (gui-window:dimensions window))
-                gui-window-gtk:*initial-window-height*))
-         (val (if *counter* (counter-value *counter*) 0)))
+(defun %draw-counter-contents (w h)
+  (let ((val (if *counter* (counter-value *counter*) 0)))
     (cairo:set-source-rgb 0.94 0.94 0.94)
     (cairo:paint)
 
@@ -107,6 +101,23 @@
                          (* h 0.85)
                          12
                          "#444444")))
+
+(defmethod draw-window ((window boxes-window))
+  (let ((w (or (width window)
+               (car (gui-window:dimensions window))
+               gui-window-gtk:*initial-window-width*))
+        (h (or (height window)
+               (cdr (gui-window:dimensions window))
+               gui-window-gtk:*initial-window-height*)))
+    (%draw-counter-contents w h)))
+
+(defmethod draw-window ((window gui-window:lisp-window))
+  (let* ((dims (gui-window:dimensions window))
+         (w (or (and (consp dims) (car dims))
+                gui-window-gtk:*initial-window-width*))
+         (h (or (and (consp dims) (cdr dims))
+                gui-window-gtk:*initial-window-height*)))
+    (%draw-counter-contents w h)))
 
 ;;; === events =================================================================
 (defun handle-counter-key (state key-name)
@@ -237,11 +248,9 @@
 
 ;;; === main & simulation ======================================================
 (defun %gio-make-menu ()
-  (let* ((pkg (or (find-package :gio)
-                  (error "GIO package is not loaded yet")))
-         (sym (or (find-symbol "MAKE-MENU" pkg)
-                  (error "GIO:MAKE-MENU is not defined yet"))))
-    (funcall (symbol-function sym))))
+  (let* ((req (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir)))
+         (gio (funcall req "Gio" "2.0")))
+    (funcall (gir:nget gio "Menu" "new"))))
 
 (defun menu-bar (app lisp-window)
   (let ((menu (%gio-make-menu)))
