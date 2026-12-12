@@ -216,17 +216,16 @@
        (notany #'under-mouse-p (children node))))
 
 (defmethod absolute-coordinates ((node box))
-  (if (null (parent node))
-      (setf (coordinates-absolute node)
-            (make-coordinates-absolute
-             (x (coordinates-relative node))
-             (y (coordinates-relative node))))
-      (setf (coordinates-absolute node)
-            (make-coordinates-absolute
-             (+ (x (coordinates-relative node))
-                (x (coordinates-absolute (parent node))))
-             (+ (y (coordinates-relative node))
-                (y (coordinates-absolute (parent node))))))))
+  (let* ((rel (if (slot-boundp node 'coordinates-relative)
+                  (coordinates-relative node)
+                  (setf (coordinates-relative node) (make-coordinates-relative 0 0))))
+         (parent-node (parent node))
+         (parent-abs (when parent-node
+                       (absolute-coordinates parent-node))))
+    (setf (coordinates-absolute node)
+          (make-coordinates-absolute
+           (+ (x rel) (if parent-abs (x parent-abs) 0))
+           (+ (y rel) (if parent-abs (y parent-abs) 0))))))
 
 (defmethod render :before ((node box))
   (absolute-coordinates node))
@@ -431,6 +430,10 @@
             maximize (funcall dimension c))
       0))
 
+(defun %sum-children-dimension (parent dimension)
+  (loop for c in (children parent)
+        summing (funcall dimension c)))
+
 (defmethod grow ((box box))
   nil)
 
@@ -463,10 +466,6 @@
                    (make-coordinates-relative 0 (- sh (height c)))))))
 
 ;;; ============================================================================
-(defun %sum-children-dimension (parent dimension)
-  (loop for c in (children parent)
-        summing (funcall dimension c)))
-
 (defmethod add-child :before ((parent box) (child box))
   (setf (parent child) parent))
 

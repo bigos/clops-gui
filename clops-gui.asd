@@ -10,6 +10,7 @@
                #:alexandria
                #:uiop
                #:serapeum
+               #:bordeaux-threads
                #:defclass-std)
   :serial T
   :components ((:module "src"
