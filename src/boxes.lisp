@@ -59,7 +59,8 @@
    #:width
    #:wrap
    #:x
-   #:y))
+   #:y
+   #:under-mouse-p))
 
 (in-package #:boxes)
 

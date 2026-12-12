@@ -169,6 +169,25 @@ SECONDS. SBCL only."
     (gui-app:mouse-buttons-clear)
     (is (null (held-buttons)))))
 
+(test under-mouse-p-guards-missing-or-partial-state
+      "UNDER-MOUSE-P safely returns NIL when mouse position or box dimensions are missing."
+      (let ((boxes:*model* (boxes:make-model))
+            (box (boxes:make-node 10 20 30 40 "gray")))
+        (setf (boxes:mouse-position boxes:*model*) nil)
+        (is-false (boxes:under-mouse-p box))
+
+        (setf (boxes:mouse-position boxes:*model*) '(nil . 30))
+        (is-false (boxes:under-mouse-p box))
+
+        (setf (boxes:mouse-position boxes:*model*) '(20 . nil))
+        (is-false (boxes:under-mouse-p box))
+
+        (setf (boxes:mouse-position boxes:*model*) '(20 . 30))
+        (is-true (boxes:under-mouse-p box))
+
+        (setf (boxes:width box) nil)
+        (is-false (boxes:under-mouse-p box))))
+
 ;;; ========================= gui-window-gtk focus & input coordination ========
 (test close-request-handler-removes-window-and-clears-damage
       "%HANDLE-WINDOW-CLOSE-REQUEST removes the window and clears queued/active damage."
@@ -451,22 +470,22 @@ SECONDS. SBCL only."
          (c2 (boxes:make-node-auto 50 20 "green")))
     (change-class left-box 'boxes:node-left)
     (boxes:add-children left-box (list c1 c2))
-    ;; Total width = 80: c2 (last, width 50) sits at x = 30, c1 (first, width 30) sits at x = 0
+    ;; Total width = 80: c1 (first, width 30) sits at x = 50, c2 (last, width 50) sits at x = 0
     (is (= 80 (boxes:width left-box)))
     (is (= 20 (boxes:height left-box)))
-    (is (= 30 (boxes:x (boxes:coordinates-relative c2))))
-    (is (= 0 (boxes:x (boxes:coordinates-relative c1)))))
+    (is (= 50 (boxes:x (boxes:coordinates-relative c1))))
+    (is (= 0 (boxes:x (boxes:coordinates-relative c2)))))
 
   (let* ((up-box (boxes:make-node-auto 0 0 "white"))
          (u1 (boxes:make-node-auto 20 15 "blue"))
          (u2 (boxes:make-node-auto 40 25 "yellow")))
     (change-class up-box 'boxes:node-up)
     (boxes:add-children up-box (list u1 u2))
-    ;; Total height = 40: u2 (last, height 25) sits at y = 15, u1 (first, height 15) sits at y = 0
+    ;; Total height = 40: u1 (first, height 15) sits at y = 25, u2 (last, height 25) sits at y = 0
     (is (= 40 (boxes:width up-box)))
     (is (= 40 (boxes:height up-box)))
-    (is (= 15 (boxes:y (boxes:coordinates-relative u2))))
-    (is (= 0 (boxes:y (boxes:coordinates-relative u1))))))
+    (is (= 25 (boxes:y (boxes:coordinates-relative u1))))
+    (is (= 0 (boxes:y (boxes:coordinates-relative u2))))))
 
 ;;; ========================= gui-drawing ======================================
 (test simulate-draw-func-binds-cairo-context
