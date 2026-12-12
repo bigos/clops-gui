@@ -43,39 +43,8 @@
 (defun de-timeout      (lisp-window)                       (process-event lisp-window :timeout))
 
 ;;; ======================= update and view ====================================
-(defun %sync-app-state (lisp-window event args)
-  (let ((app gui-app:*lisp-app*))
-    (when app
-      (case event
-        (:motion
-         (destructuring-bind (x y) args
-           (setf (gui-app:mouse-coordinates app) (cons x y)
-                 (gui-app:current-motion app) lisp-window)))
-        (:motion-enter
-         (destructuring-bind (x y) args
-           (gui-app:mouse-motion-enter lisp-window x y)))
-        (:motion-leave
-         (gui-app:mouse-motion-leave))
-        (:pressed
-         (destructuring-bind (button x y) args
-           (declare (ignore x y))
-           (gui-app:mouse-button-pressed button)))
-        (:released
-         (destructuring-bind (button x y) args
-           (declare (ignore x y))
-           (gui-app:mouse-button-released button)))
-        (:focus-enter
-         (setf (gui-app:current-focus app) lisp-window))
-        (:focus-leave
-         (when (eql (gui-app:current-focus app) lisp-window)
-           (setf (gui-app:current-focus app) nil))
-         (gui-app:mouse-buttons-clear))
-        (:resize
-         (destructuring-bind (w h) args
-           (setf (gui-window:dimensions lisp-window) (cons w h))))))))
 
 (defun process-event (lisp-window event &rest args)
-  (%sync-app-state lisp-window event args)
   (if (and gui-app:*client* (gui-app:client-process-event gui-app:*client*))
       (funcall (gui-app:client-process-event gui-app:*client*) lisp-window event args)
       (error "GUI client has no process-event function implemented.")))
