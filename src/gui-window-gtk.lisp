@@ -67,15 +67,61 @@
                  (t
                   (write-char (char-downcase ch) out)))))))
 
-(defun %resolve-gtk4-callable (ns name)
-  (let* ((nget-fn (find-symbol "NGET" :gir))
-         (upper (string-upcase (string name))))
-    (or (when (and (> (length upper) 5)
-                   (string= "MAKE-" upper :end2 5))
-          (let ((cls-name (%kebab->pascal (subseq upper 5))))
-            (funcall nget-fn ns cls-name "new")))
-        (funcall nget-fn ns upper)
-        (error "GTK4 callable ~A not found in namespace" name))))
+(defun %kebab->snake (str)
+  (substitute #\_ #\- (string-downcase str)))
+
+(defun %candidate-member-names (upper)
+  (let* ((trimmed (if (and (> (length upper) 2)
+                           (char= (char upper (- (length upper) 2)) #\-)
+                           (char= (char upper (1- (length upper))) #\P))
+                      (subseq upper 0 (- (length upper) 2))
+                      upper))
+         (parts (uiop:split-string trimmed :separator '(#\-)))
+         (no-prefix (if (and (> (length parts) 1)
+                             (member (first parts)
+                                     '("APPLICATION" "WIDGET" "WINDOW" "BOX"
+                                       "DRAWING-AREA" "GESTURE-SINGLE"
+                                       "FILE-DIALOG" "ABOUT-DIALOG" "ROOT")
+                                     :test #'string=))
+                        (rest parts)
+                        parts))
+         (snake-full (%kebab->snake trimmed))
+         (snake-short (%kebab->snake (format nil "~{~A~^-~}" no-prefix)))
+         (get-snake (concatenate 'string "get_" snake-short))
+         (set-snake (concatenate 'string "set_" snake-short)))
+    (remove-duplicates
+     (list snake-full snake-short get-snake set-snake
+           (string-downcase trimmed) (string-downcase (format nil "~{~A~^-~}" no-prefix)))
+     :test #'string=)))
+
+(defun %try-nget (target &rest path)
+  (handler-case
+      (apply (find-symbol "NGET" :gir) target path)
+    (error () nil)))
+
+(defun %resolve-gtk4-callable (ns name &optional first-arg)
+  "Return (values fn instance-method-p) for NAME in NS or on FIRST-ARG."
+  (let ((upper (string-upcase (string name))))
+    (cond
+      ((and (> (length upper) 5)
+            (string= "MAKE-" upper :end2 5))
+       (let* ((cls-name (%kebab->pascal (subseq upper 5)))
+              (ctor (%try-nget ns cls-name "new")))
+         (if ctor
+             (values ctor nil)
+             (error "GTK4 constructor ~A not found in namespace" name))))
+      ((%try-nget ns upper)
+       => (lambda (fn) (values fn nil)))
+      ((and first-arg
+            (typep first-arg '(or gir::object-instance gir::struct-instance)))
+       (loop for cand in (%candidate-member-names upper)
+             for member = (%try-nget first-arg cand)
+             when (functionp member)
+               return (values member t)
+             finally
+               (error "GTK4 callable ~A not found in namespace" name)))
+      (t
+       (error "GTK4 callable ~A not found in namespace" name)))))
 
 (defun %normalize-gtk4-call-args (name args)
   (if (and (string= name "MAKE-APPLICATION-WINDOW")
@@ -91,18 +137,45 @@
        (apply #'gir:connect args))
       ((eql pkg-name :gtk4)
        (let* ((ns (%gtk4-ns-value))
-              (fn (%resolve-gtk4-callable ns name))
               (call-args (%normalize-gtk4-call-args name args)))
-         (apply fn call-args)))
+         (multiple-value-bind (fn instance-method-p)
+             (%resolve-gtk4-callable ns name (first call-args))
+           (apply fn (if instance-method-p (rest call-args) call-args)))))
       (t
        (apply (symbol-function (%gir-sym pkg-name fn-name)) args)))))
 
 (defun %gir-setf (pkg-name fn-name value &rest args)
   (if (eql pkg-name :gtk4)
-      (let ((ns (%gtk4-ns-value))
-            (name (string-upcase (string fn-name))))
-        (apply (fdefinition `(setf ,(funcall (find-symbol "NGET" :gir) ns name)))
-               value args))
+      (let* ((ns (%gtk4-ns-value))
+             (name (string-upcase (string fn-name)))
+             (target (first args))
+             (rest-args (rest args)))
+        (or (when (and target
+                       (typep target '(or gir::object-instance gir::struct-instance)))
+              (loop for cand in (%candidate-member-names name)
+                    for setter-fn = (let ((m (%try-nget target cand)))
+                                      (when (and m (fboundp `(setf ,m)))
+                                        (fdefinition `(setf ,m))))
+                    when setter-fn
+                      return (apply setter-fn value rest-args)
+                    finally
+                      (let* ((snake (%kebab->snake name))
+                             (parts (uiop:split-string name :separator '(#\-)))
+                             (short-snake (if (> (length parts) 1)
+                                              (%kebab->snake (format nil "~{~A~^-~}" (rest parts)))
+                                              snake))
+                             (set-method (or (%try-nget target (concatenate 'string "set_" short-snake))
+                                             (%try-nget target (concatenate 'string "set_" snake)))))
+                        (when (functionp set-method)
+                          (return (apply set-method (append rest-args (list value)))))
+                        (loop for prop-cand in (list short-snake snake)
+                              do (handler-case
+                                     (progn
+                                       (setf (gir:property target (intern (string-upcase prop-cand) :keyword)) value)
+                                       (return value))
+                                   (error () nil))))))
+            (apply (fdefinition `(setf ,(funcall (find-symbol "NGET" :gir) ns name)))
+                   value args)))
       (apply (fdefinition `(setf ,(%gir-sym pkg-name fn-name))) value args)))
 
 (defun %gir-val (pkg-name sym-name)
