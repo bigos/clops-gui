@@ -222,6 +222,22 @@ Otherwise run BODY directly without clipping."
                (cairo:paint)))
       (cairo:restore))))
 
+(defun %gtk4-ns ()
+  (let* ((pkg (or (find-package :gtk4)
+                  (error "GTK4 package is not loaded yet")))
+         (ns-sym (or (find-symbol "*NS*" pkg)
+                     (error "GTK4:*NS* is not defined yet"))))
+    (unless (boundp ns-sym)
+      (error "GTK4:*NS* is unbound"))
+    (symbol-value ns-sym)))
+
+(defun %gtk4-widget-root (widget)
+  (let* ((pkg (or (find-package :gtk4)
+                  (error "GTK4 package is not loaded yet")))
+         (fn-sym (or (find-symbol "WIDGET-ROOT" pkg)
+                     (error "GTK4:WIDGET-ROOT is not defined yet"))))
+    (funcall (symbol-function fn-sym) widget)))
+
 ;;; drawing callback ===========================================================
 (cffi:defcallback %draw-func :void ((area :pointer)
                                     (cr :pointer)
@@ -238,8 +254,8 @@ Otherwise run BODY directly without clipping."
                                        :pixel-based-p nil))
 
   ;; call actual drawing - on the context's gtk4 canvas surface
-  (let* ((drawing-area (gir:build-object-ptr (gir:nget gtk4:*ns* "DrawingArea") area))
-         (root-window (gtk4:widget-root drawing-area))
+  (let* ((drawing-area (gir:build-object-ptr (gir:nget (%gtk4-ns) "DrawingArea") area))
+         (root-window (%gtk4-widget-root drawing-area))
          (lisp-window (and gui-app:*lisp-app*
                            root-window
                            (gui-app:window-get gui-app:*lisp-app* root-window)))

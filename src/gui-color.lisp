@@ -20,14 +20,31 @@
 (defun clear-rgba-cache ()
   (clrhash *rgba-cache*))
 
+(defun %gdk-ns ()
+  (let* ((pkg (or (find-package :gdk)
+                  (error "GDK package is not loaded yet")))
+         (ns-sym (or (find-symbol "*NS*" pkg)
+                     (error "GDK:*NS* is not defined yet"))))
+    (unless (boundp ns-sym)
+      (error "GDK:*NS* is unbound"))
+    (symbol-value ns-sym)))
+
+(defun %gdk-rgba-parse (pointer color)
+  (let* ((pkg (or (find-package :gdk)
+                  (error "GDK package is not loaded yet")))
+         (fn-sym (or (find-symbol "RGBA-PARSE" pkg)
+                     (error "GDK:RGBA-PARSE is not defined yet"))))
+    (funcall (symbol-function fn-sym) pointer color)))
+
 (defun color-to-rgba (color)
-  (cffi:with-foreign-object (rgba '(:struct gdk-rgba))
-    (let ((pointer (make-instance 'gir::struct-instance
-                                  :class (gir:nget gdk::*ns* "RGBA")
-                                  :this rgba)))
-      (let ((valid-color (gdk:rgba-parse pointer color)))
-        (cffi:with-foreign-slots ((red green blue alpha) rgba (:struct gdk-rgba))
-          (list valid-color red green blue alpha))))))
+  (let ((gdk-ns (%gdk-ns)))
+    (cffi:with-foreign-object (rgba '(:struct gdk-rgba))
+      (let ((pointer (make-instance 'gir::struct-instance
+                                    :class (gir:nget gdk-ns "RGBA")
+                                    :this rgba)))
+        (let ((valid-color (%gdk-rgba-parse pointer color)))
+          (cffi:with-foreign-slots ((red green blue alpha) rgba (:struct gdk-rgba))
+            (list valid-color red green blue alpha)))))))
 
 (defun rgba-for-color (color)
   (multiple-value-bind (cached presentp)
