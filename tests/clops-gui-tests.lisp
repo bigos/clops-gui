@@ -1178,3 +1178,66 @@ and runs BODY untouched when no context or no valid rects are present."
       (is (> (aref data outside-idx) 128))
       (is (> (aref data (+ outside-idx 1)) 128))
       (is (> (aref data (+ outside-idx 2)) 128)))))
+
+(test damage-rect-helpers-exact-behavior
+  "Verify normalize-damage-rect, normalize-damage-rects, expand-damage-rect,
+clamp-damage-rect, bounding-damage-rect, and active-damage-rects-for-window."
+  (let ((r1 '(:x 10 :y 20 :w 30 :h 40))
+        (r2 '(:x 25 :y 35 :w 20 :h 15)))
+    ;; normalize-damage-rect
+    (is (equal '(:x 10 :y 20 :w 30 :h 40)
+               (gui-drawing:normalize-damage-rect r1)))
+    (is (equal '(:x 10 :y 20 :w 30 :h 40)
+               (gui-drawing:normalize-damage-rect '(10 20 30 40))))
+    (is (equal '(:x 0 :y 20 :w 30 :h 40)
+               (gui-drawing:normalize-damage-rect '(:x 0 :y 20 :w 30 :h 40))))
+    (is-false (gui-drawing:normalize-damage-rect '(:y 20 :w 30 :h 40)))
+    (is-false (gui-drawing:normalize-damage-rect '(:x 10 :y 20 :w 0 :h 40)))
+    (is-false (gui-drawing:normalize-damage-rect '(:x 10 :y 20 :w 30 :h -5)))
+    (is-false (gui-drawing:normalize-damage-rect '(10 20 0 40)))
+    (is-false (gui-drawing:normalize-damage-rect '(1 2 3)))
+    (is-false (gui-drawing:normalize-damage-rect nil))
+
+    ;; normalize-damage-rects
+    (is (equal '((:x 10 :y 20 :w 30 :h 40)
+                 (:x 1 :y 2 :w 3 :h 4))
+               (gui-drawing:normalize-damage-rects
+                (list r1 '(:x 0 :y 0 :w -1 :h 10) '(1 2 3 4) nil))))
+    (is-false (gui-drawing:normalize-damage-rects nil))
+    (is-false (gui-drawing:normalize-damage-rects '((:x 0 :y 0 :w 0 :h 5))))
+
+    ;; expand-damage-rect (symmetric default & distinct pad-x/pad-y & shrink-to-nil)
+    (is (equal '(:x 6 :y 16 :w 38 :h 48)
+               (gui-drawing:expand-damage-rect r1 4)))
+    (is (equal '(:x 5 :y 18 :w 40 :h 44)
+               (gui-drawing:expand-damage-rect r1 5 2)))
+    (is (equal r1
+               (gui-drawing:expand-damage-rect r1 0)))
+    (is-false (gui-drawing:expand-damage-rect '(:x 10 :y 10 :w 6 :h 6) -10))
+    (signals type-error (gui-drawing:expand-damage-rect r1 :bad))
+
+    ;; clamp-damage-rect
+    (is (equal '(:x 0 :y 10 :w 45 :h 50)
+               (gui-drawing:clamp-damage-rect '(:x -5 :y 10 :w 50 :h 50) 100 100)))
+    (is (equal '(:x 80 :y 80 :w 20 :h 20)
+               (gui-drawing:clamp-damage-rect '(:x 80 :y 80 :w 50 :h 50) 100 100)))
+    (is-false (gui-drawing:clamp-damage-rect '(:x 120 :y 10 :w 20 :h 20) 100 100))
+    (is-false (gui-drawing:clamp-damage-rect '(:x 10 :y 120 :w 20 :h 20) 100 100))
+    (is-false (gui-drawing:clamp-damage-rect '(:x 10 :y 10 :w 20 :h 20) 0 100))
+    (signals type-error (gui-drawing:clamp-damage-rect r1 :bad 100))
+
+    ;; bounding-damage-rect
+    (is (equal '(:x 10 :y 20 :w 35 :h 40)
+               (gui-drawing:bounding-damage-rect (list r1 r2))))
+    (is (equal r1
+               (gui-drawing:bounding-damage-rect (list r1))))
+    (is-false (gui-drawing:bounding-damage-rect nil))
+
+    ;; active-damage-rects-for-window
+    (let ((win (make-instance 'gui-window:lisp-window
+                              :active-damage-rects '((:x 2 :y 3 :w 4 :h 5))))
+          (gui-drawing:*last-damage-rects* '((:x 9 :y 9 :w 9 :h 9))))
+      (is (equal '((:x 2 :y 3 :w 4 :h 5))
+                 (gui-drawing:active-damage-rects-for-window win)))
+      (is (equal '((:x 9 :y 9 :w 9 :h 9))
+                 (gui-drawing:active-damage-rects-for-window nil))))))
