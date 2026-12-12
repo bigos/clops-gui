@@ -54,14 +54,46 @@
                   (error "~A:~A is not defined yet" pkg-name sym-name))))
     sym))
 
+(defun %kebab->pascal (str)
+  (with-output-to-string (out)
+    (let ((capitalize-next t))
+      (loop for ch across str
+            do (cond
+                 ((char= ch #\-)
+                  (setf capitalize-next t))
+                 (capitalize-next
+                  (write-char (char-upcase ch) out)
+                  (setf capitalize-next nil))
+                 (t
+                  (write-char (char-downcase ch) out)))))))
+
+(defun %resolve-gtk4-callable (ns name)
+  (let* ((nget-fn (find-symbol "NGET" :gir))
+         (upper (string-upcase (string name))))
+    (or (when (and (> (length upper) 5)
+                   (string= "MAKE-" upper :end2 5))
+          (let ((cls-name (%kebab->pascal (subseq upper 5))))
+            (funcall nget-fn ns cls-name "new")))
+        (funcall nget-fn ns upper)
+        (error "GTK4 callable ~A not found in namespace" name))))
+
+(defun %normalize-gtk4-call-args (name args)
+  (if (and (string= name "MAKE-APPLICATION-WINDOW")
+           (= (length args) 2)
+           (eq (first args) :application))
+      (list (second args))
+      args))
+
 (defun %gir-call (pkg-name fn-name &rest args)
   (let ((name (string-upcase (string fn-name))))
     (cond
       ((and (eql pkg-name :gtk4) (string= name "CONNECT"))
        (apply #'gir:connect args))
       ((eql pkg-name :gtk4)
-       (let ((ns (%gtk4-ns-value)))
-         (apply (funcall (find-symbol "NGET" :gir) ns name) args)))
+       (let* ((ns (%gtk4-ns-value))
+              (fn (%resolve-gtk4-callable ns name))
+              (call-args (%normalize-gtk4-call-args name args)))
+         (apply fn call-args)))
       (t
        (apply (symbol-function (%gir-sym pkg-name fn-name)) args)))))
 
