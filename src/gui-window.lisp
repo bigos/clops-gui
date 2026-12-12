@@ -106,6 +106,7 @@ into a plist (:x X :y Y :w W :h H) with numeric values, or return NIL if invalid
   (setf (damage-rects window) '())
   nil)
 
+;; In gui-window.lisp
 (defun flush-damage (window &optional log)
   "Consume queued damage rects on WINDOW, expose them as ACTIVE-DAMAGE-RECTS
 during REDRAW-CANVAS, and restore previous active rects afterward."
@@ -128,12 +129,10 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
       (null
        nil)
       (keyword
-       (let ((sim-win (and gui-app:*lisp-app*
-                           (gui-app:window-get gui-app:*lisp-app* (gir-window window)))))
-         (unless sim-win
-           (error "No simulated window registered for key ~S" (gir-window window)))
-         ;; Use uiop:symbol-call to avoid a compile-time circular dependency.
-         ;; Pass rects when present while keeping 2-arg compatibility.
+       (let ((sim-win (or (and gui-app:*lisp-app*
+                               (gui-app:window-get gui-app:*lisp-app* (gir-window window)))
+                          window)))
+         ;; Only write PNGs when LOG is explicitly provided; in-memory render otherwise.
          (if rects
              (uiop:symbol-call :gui-drawing :simulate-draw-func sim-win log :damage-rects rects)
              (uiop:symbol-call :gui-drawing :simulate-draw-func sim-win log))))

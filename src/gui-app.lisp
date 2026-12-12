@@ -159,3 +159,31 @@
   (when *lisp-app*
     (setf (mouse-buttons *lisp-app*) nil))
   (values))
+
+;; In gui-app.lisp — additions to package exports and lisp-app
+(defclass/std lisp-app ()
+  ((gtk4-app
+    :type (or gir::object-instance null))
+   (simulated-p
+    :std nil
+    :type boolean
+    :documentation "T when running in headless/simulated mode rather than GTK4.")
+   (windows :std (make-hash-table))
+   (current-motion)
+   (current-focus)
+   (mouse-coordinates)
+   (mouse-buttons
+    :documentation "List of the mouse buttons currently held, most recently pressed first.")))
+
+(defun start-simulated-app (client window &key (width 600) (height 400) (key :testing))
+  "Initialize *CLIENT* and *LISP-APP* for headless/simulated testing and register WINDOW."
+  (check-type window gui-window:lisp-window)
+  (let ((app (make-lisp-app nil)))
+    (setf (simulated-p app) t
+          *client* client
+          *lisp-app* app
+          (gui-window:gir-window window) key
+          (gui-window:dimensions window) (cons width height)
+          (gethash (window-hkey window) (windows app)) window
+          (current-focus app) window)
+    window))
