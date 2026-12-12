@@ -190,7 +190,8 @@
                                     (%try-nget target (concatenate 'string "set_" snake-full)))))
                 (cond
                   ((functionp set-method)
-                   (let ((val-args (if (and (string= snake-short "default_size")
+                   (let ((val-args (if (and (member snake-short '("default_size" "draw_func")
+                                                    :test #'string=)
                                             (listp value))
                                        value
                                        (list value))))
