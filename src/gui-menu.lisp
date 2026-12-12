@@ -17,6 +17,13 @@
 
 (in-package #:gui-menu)
 
+(defun %gio-ns ()
+  (let ((req (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir))))
+    (funcall req "Gio" "2.0")))
+
+(defun %gio-ctor (type-name &optional (ctor-name "new"))
+  (gir:nget (%gio-ns) type-name ctor-name))
+
 (defun %pkg-sym (pkg-name sym-name)
   (let* ((pkg (or (find-package pkg-name)
                   (error "~A package is not loaded yet" pkg-name)))
@@ -32,8 +39,25 @@
 
 (defun %menu-item-p (item)
   "True when ITEM is a GIO MenuItem."
-  (let ((cls (find-class (%pkg-sym :gio "MENU-ITEM") nil)))
+  (let ((cls (gir:nget (%gio-ns) "MenuItem")))
     (and cls (typep item cls))))
+
+(defun %make-menu ()
+  (funcall (%gio-ctor "Menu" "new")))
+
+(defun %make-menu-item (&key model label detailed-action)
+  (let ((item (funcall (%gio-ctor "MenuItem" "new"))))
+    (when label
+      (gir:invoke item "set_label" label))
+    (when detailed-action
+      (gir:invoke item "set_detailed_action" detailed-action))
+    (when model
+      (gir:invoke model "append_item" item))
+    item))
+
+(defun %make-section-menu-item (&key label section)
+  (let ((ctor (gir:nget (%gio-ns) "MenuItem" "new_section")))
+    (funcall ctor label section)))
 
 (defun prepare-radio-action (lisp-window app action-name default)
   (let ((action
@@ -56,10 +80,9 @@
 
 (defun prepare-item-radio (lisp-window app menu label action-name string)
   (declare (ignore lisp-window app))
-  (let ((item (%pkg-call :gio "MAKE-MENU-ITEM"
-                         :model menu
-                         :label label
-                         :detailed-action (format nil "app.~A" action-name))))
+  (let ((item (%make-menu-item :model menu
+                              :label label
+                              :detailed-action (format nil "app.~A" action-name))))
     (%pkg-setf :gio "MENU-ITEM-ACTION-AND-TARGET-VALUE"
                (list (format nil "app.~A" action-name)
                      (%pkg-call :glib "MAKE-STRING-VARIANT" :string string))
@@ -92,10 +115,9 @@
                                                      (%pkg-call :gio "ACTION-STATE" action))))))
     (%pkg-call :gobj "OBJECT-UNREF" action))
 
-  (%pkg-call :gio "MAKE-MENU-ITEM"
-             :model menu
-             :label label
-             :detailed-action (format nil "app.~A" action-name)))
+  (%make-menu-item :model menu
+                  :label label
+                  :detailed-action (format nil "app.~A" action-name)))
 
 (defun prepare-item-simple (lisp-window app menu label action-name &key (disabled nil))
   (let ((action (%pkg-call :gio "MAKE-SIMPLE-ACTION"
@@ -111,22 +133,19 @@
                  (gui-events:de-menu-simple lisp-window action-name)))
     (%pkg-call :gobj "OBJECT-UNREF" action))
 
-  (%pkg-call :gio "MAKE-MENU-ITEM"
-             :model menu
-             :label label
-             :detailed-action (format nil "app.~A" action-name)))
+  (%make-menu-item :model menu
+                  :label label
+                  :detailed-action (format nil "app.~A" action-name)))
 
 (defun prepare-section (label section)
-  (%pkg-call :gio "MAKE-SECTION-MENU-ITEM"
-             :label label
-             :section section))
+  (%make-section-menu-item :label label :section section))
 
 (defun prepare-submenu (label &rest submenu-items)
   (list :submenu label
         (apply #'build-items submenu-items)))
 
 (defun build-items (&rest items)
-  (let ((submenu (%pkg-call :gio "MAKE-MENU")))
+  (let ((submenu (%make-menu)))
     (apply #'build-menu submenu items)
     submenu))
 
@@ -134,10 +153,10 @@
   (loop for i in items
         do (cond
              ((%menu-item-p i)
-              (%pkg-call :gio "MENU-APPEND-ITEM" submenu i))
+              (gir:invoke submenu "append_item" i))
              ((and (consp i)
                    (eq :submenu (first i)))
-              (%pkg-call :gio "MENU-APPEND-SUBMENU" submenu (second i) (third i)))
+              (gir:invoke submenu "append_submenu" (second i) (third i)))
              (t
               (error "unexpected menu item or option ~S" i)))))
 
