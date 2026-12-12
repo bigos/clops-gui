@@ -196,6 +196,22 @@
                  :color color))
 
 ;;; ========================== methods =========================================
+(defun %ensure-absolute-coordinates (node)
+  (when (slot-boundp node 'coordinates-relative)
+    (absolute-coordinates node)))
+
+(defun %fill-node-rect (node fill-height)
+  (when (and (color node)
+             (slot-boundp node 'coordinates-absolute)
+             (realp (width node))
+             (realp fill-height))
+    (gui-color:set-rgba (color node))
+    (cairo:rectangle (x (coordinates-absolute node))
+                     (y (coordinates-absolute node))
+                     (width node)
+                     fill-height)
+    (cairo:fill-path)))
+
 (defmethod under-mouse-p :before ((node box))
   (when (slot-boundp node 'coordinates-relative)
     (absolute-coordinates node)))
@@ -300,20 +316,10 @@
                   (and best-extents (cdr best-extents)))))))
 
 (defun render-node-text-truncate (node)
-  (gui-color:set-rgba (color node))
-  (cairo:rectangle (x (coordinates-absolute node))
-                   (y (coordinates-absolute node))
-                   (width node)
-                   (height node))
-  (cairo:fill-path)
-
+  (%fill-node-rect node (height node))
   (multiple-value-bind (str width height)
       (string-in-width (text node) (width node))
     (declare (ignore width))
-    ;; BUG #4 FIX: HEIGHT is always a positive integer now (STRING-IN-WIDTH
-    ;; defaults empty text to *DEFAULT-LINE-HEIGHT*). The OR is belt-and-braces,
-    ;; kept so a future change to STRING-IN-WIDTH cannot silently break this
-    ;; caller.
     (setf height (or height *default-line-height*))
     (cairo:move-to (x (coordinates-absolute node))
                    (+ height (y (coordinates-absolute node))))
@@ -373,6 +379,9 @@
                (gui-color:set-rgba "black")
                (cairo:show-text tf)))))
 
+(defmethod render :before ((node node-text))
+  (%ensure-absolute-coordinates node))
+
 (defmethod render ((node node-text))
   ;; text
   (apply-default-text-font)
@@ -387,6 +396,9 @@
   ;; frame
   (when (mouse-over-p node)
     (render-frame node)))
+
+(defmethod render :before ((node node-character))
+  (%ensure-absolute-coordinates node))
 
 (defmethod render ((node node-character))
   (gui-color:set-rgba (color node))
@@ -437,7 +449,7 @@
 ;;; ============================================================================
 (defun %max-children-dimension (box dimension)
   (or (loop for c in (children box)
-            maximize (funcall dimension c))
+            maximize (or (funcall dimension c) 0))
       0))
 
 (defun %pack-reverse-axis (children total-extent dimension make-coords)
@@ -483,7 +495,7 @@
 ;;; ============================================================================
 (defun %sum-children-dimension (parent dimension)
   (loop for c in (children parent)
-        summing (funcall dimension c)))
+        summing (or (funcall dimension c) 0)))
 
 (defmethod add-child :before ((parent box) (child box))
   (setf (parent child) parent))
