@@ -6,7 +6,6 @@
   (:export
    #:active-damage-rects
    #:add-child
-   #:all-widgets
    #:children
    #:clear-damage
    #:damage-rects
@@ -37,8 +36,6 @@
                         :documentation "Either gir canvas or null")
    (dimensions          :documentation "Cons with width and height of resized window")
    (children            :documentation "List of widgets whose parent is the window")
-   (all-widgets         :std (make-hash-table)
-                        :documentation "All generations of widgets that eventually lead to the window")
    (damage-rects        :std '()
                         :documentation "Queued normalized damage rects awaiting flush")
    (active-damage-rects :std '()
