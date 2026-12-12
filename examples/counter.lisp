@@ -82,8 +82,14 @@
     (cairo:stroke)
     (draw-centered-label label (+ x (/ w 2.0)) (+ y 28.0) 22 "black")))
 
-(defun %draw-counter-contents (w h)
-  (let ((val (if *counter* (counter-value *counter*) 0)))
+(defmethod draw-window ((window boxes-window))
+  (let* ((w (or (width window)
+                (car (gui-window:dimensions window))
+                gui-window-gtk:*initial-window-width*))
+         (h (or (height window)
+                (cdr (gui-window:dimensions window))
+                gui-window-gtk:*initial-window-height*))
+         (val (if *counter* (counter-value *counter*) 0)))
     (cairo:set-source-rgb 0.94 0.94 0.94)
     (cairo:paint)
 
@@ -102,23 +108,6 @@
                          12
                          "#444444")))
 
-(defmethod draw-window ((window boxes-window))
-  (let ((w (or (width window)
-               (car (gui-window:dimensions window))
-               gui-window-gtk:*initial-window-width*))
-        (h (or (height window)
-               (cdr (gui-window:dimensions window))
-               gui-window-gtk:*initial-window-height*)))
-    (%draw-counter-contents w h)))
-
-(defmethod draw-window ((window gui-window:lisp-window))
-  (let* ((dims (gui-window:dimensions window))
-         (w (or (and (consp dims) (car dims))
-                gui-window-gtk:*initial-window-width*))
-         (h (or (and (consp dims) (cdr dims))
-                gui-window-gtk:*initial-window-height*)))
-    (%draw-counter-contents w h)))
-
 ;;; === events =================================================================
 (defun handle-counter-key (state key-name)
   (when state
@@ -130,60 +119,6 @@
            (reset-counter state))
           (t
            nil))))
-
-(defvar *sim-boxes-window* nil)
-
-(defmethod process-gtk-event ((lisp-window gui-window:lisp-window) event args)
-  (case event
-    (:timeout
-     nil)
-    ((:motion :motion-enter)
-     (destructuring-bind (x y) args
-       (gui-app:mouse-motion-enter lisp-window x y)))
-    (:motion-leave
-     (gui-app:mouse-motion-leave))
-    (:focus-enter
-     nil)
-    (:focus-leave
-     nil)
-    (:pressed
-     (destructuring-bind (button x y) args
-       (gui-app:mouse-button-pressed button)
-       (when (and *counter* (= button 1))
-         (cond ((point-in-rect-p x y *btn-plus*)
-                (increment-counter *counter*))
-               ((point-in-rect-p x y *btn-minus*)
-                (decrement-counter *counter*))))))
-    (:released
-     (destructuring-bind (button _x _y) args
-       (declare (ignore _x _y))
-       (gui-app:mouse-button-released button)))
-    (:scroll
-     (destructuring-bind (_dx dy) args
-       (declare (ignore _dx))
-       (when *counter*
-         (cond ((> dy 0) (increment-counter *counter*))
-               ((< dy 0) (decrement-counter *counter*))))))
-    (:resize
-     (destructuring-bind (new-width new-height) args
-       (gui-window:window-resize new-width new-height lisp-window)
-       (when *sim-boxes-window*
-         (setf (width *sim-boxes-window*) new-width
-               (height *sim-boxes-window*) new-height))))
-    (:key-pressed
-     (destructuring-bind (_entered key-name _key-code _mods) args
-       (declare (ignore _entered _key-code _mods))
-       (handle-counter-key *counter* key-name)))
-    (:menu-simple
-     (destructuring-bind (menu-item) args
-       (cond ((string= menu-item "reset")
-              (when *counter* (reset-counter *counter*)))
-             ((string= menu-item "quit")
-              (gui-window-gtk:close-all-windows-and-quit)))))
-    (otherwise
-     nil))
-
-  (gui-window:redraw-canvas lisp-window (format nil "~A" event)))
 
 (defmethod process-gtk-event ((lisp-window boxes-window) event args)
   (case event
@@ -247,13 +182,8 @@
   (gui-window:redraw-canvas lisp-window (format nil "~A" event)))
 
 ;;; === main & simulation ======================================================
-(defun %gio-make-menu ()
-  (let* ((req (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir)))
-         (gio (funcall req "Gio" "2.0")))
-    (funcall (gir:nget gio "Menu" "new"))))
-
 (defun menu-bar (app lisp-window)
-  (let ((menu (%gio-make-menu)))
+  (let ((menu (gio:make-menu)))
     (gui-menu:build-menu
      menu
      (gui-menu:prepare-submenu
@@ -285,13 +215,11 @@
 
 (defun experiment-init ()
   (init)
-  (let* ((w gui-window-gtk:*initial-window-width*)
-         (h gui-window-gtk:*initial-window-height*)
-         (experimental-window
-           (make-instance 'gui-window:lisp-window
-                          :dimensions (cons w h))))
-    (setf *sim-boxes-window* (make-instance 'boxes-window :width w :height h)
-          gui-app:*lisp-app* (gui-app:make-lisp-app nil))
+  (let ((experimental-window
+          (make-instance 'boxes-window
+                         :width  gui-window-gtk:*initial-window-width*
+                         :height gui-window-gtk:*initial-window-height*)))
+    (setf gui-app:*lisp-app* (gui-app:make-lisp-app nil))
     (gui-window-gtk:window-creation-from-simulation :testing experimental-window)
     experimental-window))
 

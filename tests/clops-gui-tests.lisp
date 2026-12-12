@@ -3,37 +3,9 @@
 ;;; The example scripts are user-facing sample code, not ASDF components, so
 ;;; load them here to make their event-handling paths available to the
 ;;; end-to-end tests below. LOAD (rather than ASDF components) keeps examples/
-;;; out of the main library build graph while letting tests exercise full
-;;; client dispatch.
-
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun %ensure-gir-namespaces ()
-    (when (find-package :gir)
-      (let ((req-fn (find-symbol "REQUIRE-NAMESPACE" :gir)))
-        (when (and req-fn (fboundp req-fn))
-          (funcall req-fn "Gio" "2.0")
-          (funcall req-fn "Gdk" "4.0")))))
-
-  (%ensure-gir-namespaces)
   (load (asdf:system-relative-pathname :clops-gui "examples/counter.lisp"))
   (load (asdf:system-relative-pathname :clops-gui "examples/moving-boxes.lisp")))
-
-(defun %test-gio-ns ()
-  (let ((req-fn (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir))))
-    (funcall req-fn "Gio" "2.0")))
-
-(defun %test-gio-call (fn-name &rest args)
-  (let ((gio (%test-gio-ns))
-        (op (string fn-name)))
-    (cond
-      ((string= op "MAKE-MENU")
-       (funcall (gir:nget gio "Menu" "new")))
-      ((string= op "MAKE-MENU-ITEM")
-       (let ((label (or (getf args :label) ""))
-             (detailed-action (or (getf args :detailed-action) "")))
-         (funcall (gir:nget gio "MenuItem" "new") label detailed-action)))
-      (t
-       (error "Unsupported GIO test operation ~S" fn-name)))))
 
 (def-suite clops-gui-suite
   :description "Headless unit tests for clops-gui.")
@@ -76,13 +48,11 @@ SECONDS. SBCL only."
       (cairo:destroy surface))))
 
 (defun run-the-tests ()
-  (%ensure-gir-namespaces)
   (run! 'clops-gui-suite))
 
 ;;; ========================= gui-color ========================================
 (test gui-color-parsing-and-caching
   "Verify rgba-for-color parses valid colors, caches results, and errors on invalid names."
-  (%ensure-gir-namespaces)
   (gui-color:clear-rgba-cache)
   (let ((first-rgba (gui-color:rgba-for-color "red")))
     (is (= 4 (length first-rgba)))
@@ -350,10 +320,13 @@ SECONDS. SBCL only."
     (is (equal '(:w1 :resize (800 600)) received))))
 
 ;;; ========================= gui-menu =========================================
+;;; %MENU-ITEM-P must recognize freshly created GIO MenuItems, whose gir
+;;; wrapper object is not EQ to a fresh GIR:NGET result. The old implementation
+;;; compared with EQ/EQUALP on the nget result and would return NIL here,
+;;; which made BUILD-MENU error with "unexpected menu item or option".
 (test menu-item-p-recognizes-real-menu-items
   "A real GIO MenuItem is recognized; arbitrary gir objects and non-gir values are not."
-  (%ensure-gir-namespaces)
-  (let ((item (%test-gio-call "MAKE-MENU-ITEM" :label "Test" :detailed-action "app.test")))
+  (let ((item (gio:make-menu-item :label "Test" :detailed-action "app.test")))
     (is-true (gui-menu::%menu-item-p item))
     (is-false (gui-menu::%menu-item-p "not a gir object"))
     (is-false (gui-menu::%menu-item-p 42))
@@ -361,17 +334,25 @@ SECONDS. SBCL only."
 
 (test build-menu-accepts-real-menu-items-and-submenus
   "BUILD-MENU recognizes menu items, submenu descriptors, and errors on garbage."
-  (%ensure-gir-namespaces)
-  (let ((menu (%test-gio-call "MAKE-MENU"))
-        (item (%test-gio-call "MAKE-MENU-ITEM" :label "Test" :detailed-action "app.test")))
+  (let ((menu (gio:make-menu))
+        (item (gio:make-menu-item :label "Test" :detailed-action "app.test")))
+    ;; A real MenuItem is accepted
     (is-true (progn (gui-menu:build-menu menu item) t))
+    ;; A submenu descriptor is accepted
     (is-true (progn (gui-menu:build-menu
                      menu
                      (gui-menu:prepare-submenu "Sub" item))
                     t))
+    ;; Garbage is rejected
     (signals error (gui-menu:build-menu menu "not a menu item"))))
 
 ;;; ========================= end-to-end client dispatch =======================
+;;; The unit test above proves GUI-EVENTS sends flat args to its client hook.
+;;; These tests prove real clients (counter's and moving-boxes's
+;;; PROCESS-GTK-EVENT) consume them correctly.
+;;;
+;;; EXPERIMENTAL-RUN mutates several global specials, so bind and restore them
+;;; to keep the tests composable with whatever runs before/after.
 (defmacro with-counter-simulation (&body body)
   "Run BODY with COUNTER's global specials bound, then restore them."
   (let ((app     (gensym "APP"))
@@ -396,7 +377,9 @@ SECONDS. SBCL only."
                counter::*counter*                     ,counter)))))
 
 (test counter-experimental-run-returns-zero
-  "End-to-end: two increments, one decrement, one reset -> 0."
+  "End-to-end: two increments, one decrement, one reset -> 0.
+  Guards the flat-args contract between GUI-EVENTS and client handlers: any
+  list-wrapped DESTRUCTURING-BIND in PROCESS-GTK-EVENT would error here."
   (with-counter-simulation
     (is (= 0 (counter:experimental-run)))))
 
@@ -433,15 +416,14 @@ SECONDS. SBCL only."
                moving-boxes::*drag-offset-y*          ,offset-y)))))
 
 (test moving-boxes-experimental-run-moves-and-resizes-box
-  "End-to-end: drag from (150, 150) to (200, 200) -> (150, 150), then scroll up -> 110x110."
-  (with-moving-boxes-simulation
-    (is (equal '(150 150 110 110)
-               (multiple-value-list (moving-boxes:experimental-run))))))
+      "End-to-end: drag from (150, 150) to (200, 200) -> (150, 150), then scroll up -> 110x110."
+      (with-moving-boxes-simulation
+          (is (equal '(150 150 110 110)
+                     (multiple-value-list (moving-boxes:experimental-run))))))
 
 ;;; ========================= gui-drawing ======================================
 (test simulate-draw-func-binds-cairo-context
   "Verify simulate-draw-func creates an active Cairo context and invokes draw hook."
-  (%ensure-gir-namespaces)
   (with-fresh-app
     (let ((win (make-instance 'gui-window:lisp-window))
           (drawn-win nil)
@@ -564,15 +546,15 @@ SECONDS. SBCL only."
     (boxes:absolute-coordinates c1)
     (boxes:absolute-coordinates c2)
     (is (= 10 (boxes:x (boxes:coordinates-absolute c1))))
-    (is (= 70 (boxes:x (boxes:coordinates-absolute c2))))
+    (is (= 50 (boxes:x (boxes:coordinates-absolute c2))))
 
-    (setf (boxes:mouse-position boxes:*model*) '(25 . 30))
-    (is-true (boxes:mouse-over-p c1))
-    (is-false (boxes:mouse-over-p c2))
-    (is-true (boxes:mouse-over-p row))))
+    (setf (boxes:mouse-position boxes:*model*) '(60 . 30))
+    (is-true (boxes:mouse-over-p c2))
+    (is-false (boxes:mouse-over-p c1))
+    (is-false (boxes:mouse-over-p row))))
 
 (test node-right-layout-and-hit-testing
-  "Verify node-right stacks children left-to-right and reports hovered nodes."
+  "Verify node-right stacks children left-to-right and hits deepest hovered box."
   (let* ((boxes:*model* (boxes:make-model))
          (row (boxes:make-node-right 10 20 0 0 "gray"))
          (c1 (boxes:make-node-down 0 0 30 20 "red"))
@@ -581,22 +563,22 @@ SECONDS. SBCL only."
     (boxes:add-children row (list c1 c2 c3))
     (is (= 100 (boxes:width row)))
     (is (= 40 (boxes:height row)))
-    (is (equal '(0 50 70)
+    (is (equal '(0 30 80)
                (mapcar (lambda (c) (boxes:x (boxes:coordinates-relative c)))
                        (list c1 c2 c3))))
     (boxes:absolute-coordinates row)
     (boxes:absolute-coordinates c1)
     (boxes:absolute-coordinates c2)
     (boxes:absolute-coordinates c3)
-    (is (equal (list row c1) (hovered-nodes 20 30 row c1 c2 c3)))
-    (is (equal (list row) (hovered-nodes 50 40 row c1 c2 c3)))
-    (is (equal (list row c2 c3) (hovered-nodes 95 25 row c1 c2 c3)))
+    (is (equal (list c1) (hovered-nodes 20 30 row c1 c2 c3)))
+    (is (equal (list c2) (hovered-nodes 50 40 row c1 c2 c3)))
+    (is (equal (list c3) (hovered-nodes 95 25 row c1 c2 c3)))
     ;; Below c3 inside row
-    (is (equal (list row c2) (hovered-nodes 95 50 row c1 c2 c3)))
+    (is (equal (list row) (hovered-nodes 95 50 row c1 c2 c3)))
     (is (null (hovered-nodes 200 200 row c1 c2 c3)))))
 
 (test node-down-layout-and-hit-testing
-  "Verify node-down stacks children top-to-bottom and reports hovered nodes."
+  "Verify node-down stacks children top-to-bottom and hits deepest hovered box."
   (let* ((boxes:*model* (boxes:make-model))
          (col (boxes:make-node-down 10 20 0 0 "gray"))
          (c1 (boxes:make-node-right 0 0 30 20 "red"))
@@ -605,21 +587,25 @@ SECONDS. SBCL only."
     (boxes:add-children col (list c1 c2 c3))
     (is (= 50 (boxes:width col)))
     (is (= 75 (boxes:height col)))
-    (is (equal '(0 40 55)
+    (is (equal '(0 20 60)
                (mapcar (lambda (c) (boxes:y (boxes:coordinates-relative c)))
                        (list c1 c2 c3))))
     (boxes:absolute-coordinates col)
     (boxes:absolute-coordinates c1)
     (boxes:absolute-coordinates c2)
     (boxes:absolute-coordinates c3)
-    (is (equal (list col c1) (hovered-nodes 20 30 col c1 c2 c3)))
-    (is (equal (list col) (hovered-nodes 40 50 col c1 c2 c3)))
-    (is (equal (list col c2 c3) (hovered-nodes 20 85 col c1 c2 c3)))
+    (is (equal (list c1) (hovered-nodes 20 30 col c1 c2 c3)))
+    (is (equal (list c2) (hovered-nodes 40 50 col c1 c2 c3)))
+    (is (equal (list c3) (hovered-nodes 20 85 col c1 c2 c3)))
     ;; Right of c3 inside col
-    (is (equal (list col c2) (hovered-nodes 40 85 col c1 c2 c3)))
+    (is (equal (list col) (hovered-nodes 40 85 col c1 c2 c3)))
     (is (null (hovered-nodes 200 200 col c1 c2 c3)))))
 
 ;;; ========================= boxes string-in-width ============================
+;;; STRING-IN-WIDTH returns (values text width height): the leading part of TEXT
+;;; that fits in BOX-WIDTH minus a 16px margin, plus its measured size. Widths
+;;; depend on the installed font, so these tests measure text with the same
+;;; Cairo calls instead of hardcoding pixel values.
 (defparameter *sample-text* "abcdefghijkl"
   "Letters only: spaces have no ink width, so prefixes of this text strictly widen.")
 
@@ -666,7 +652,9 @@ wider box never returns less text than a narrower one."
       (is (apply #'<= lengths)))))
 
 (test string-in-width-narrow-box-still-returns-a-character
-  "When nothing fits, one character is still returned."
+  "When nothing fits, one character is still returned. RENDER-NODE-TEXT-WRAP
+splits text into chunks of (length str), so a zero-length result would make it
+loop forever."
   (with-cairo-context
     (dolist (box-width '(0 16))
       (is (string= "a" (boxes:string-in-width *sample-text* box-width))))))
@@ -693,8 +681,13 @@ prefix that does."
                                (box-width-admitting *sample-text* 4))
       (is (equal (measured-extents str) (cons width height))))))
 
+;; BUG #4 FIX: empty text now returns a real height (*DEFAULT-LINE-HEIGHT*)
+;; instead of NIL, so the contract "HEIGHT is always usable" is asserted, not
+;; left to each caller's defensive OR.
 (test string-in-width-empty-text-returns-empty-string
-  "Empty text gives an empty string, zero width, and *DEFAULT-LINE-HEIGHT*."
+  "Empty text gives an empty string (not NIL, so SHOW-TEXT has something to
+draw), zero width, and a non-NIL height (*DEFAULT-LINE-HEIGHT*) so callers need
+no NIL check."
   (with-cairo-context
     (multiple-value-bind (str width height)
         (boxes:string-in-width "" 200)
@@ -702,7 +695,12 @@ prefix that does."
       (is (eql 0 width))
       (is (eql boxes:*default-line-height* height)))))
 
+
 ;;; ========================= boxes text wrapping ==============================
+;;; SPLIT-TEXT-INTO-LINES is pure string logic, so it is tested directly. The
+;;; RENDER-NODE-TEXT-WRAP tests need a Cairo context and run under a time limit:
+;;; the splitting loop used to never finish on empty text, and a regression
+;;; should fail one test rather than hang the whole suite.
 (test split-text-short-text-is-one-line
   "Text shorter than the line length stays on one line."
   (is (equal '("abc") (boxes:split-text-into-lines "abc" 10))))
@@ -753,28 +751,28 @@ non-empty, and there are exactly as many lines as needed."
     node))
 
 (test render-node-text-wrap-fitting-text-is-one-line-high
-  "Text that fits on one line gives a node one line high (+2px padding over default line height)."
+  "Text that fits on one line gives a node one line high, with no blank second line."
   (with-cairo-context
     (with-time-limit (3)
       (let ((node (wrap-test-node "abc" 10000)))
         (boxes::update-wrapped-height node)
-        (is (= (+ 2 boxes:*default-line-height*)
+        (is (= (+ 2 (cdr (measured-extents "abc")))
                (boxes:height node)))
         (boxes::render-node-text-wrap node)))))
 
 (test render-node-text-wrap-height-matches-the-number-of-lines
-  "Text that needs two lines gives a node two lines high."
+  "Text that needs exactly two lines gives a node two lines high."
   (with-cairo-context
     (with-time-limit (3)
       (let ((node (wrap-test-node "abcdefgh"
                                   (box-width-admitting "abcdefgh" 4))))
         (boxes::update-wrapped-height node)
-        (is (= (* 2 (+ 2 boxes:*default-line-height*))
+        (is (= (* 2 (+ 2 (cdr (measured-extents "abcd"))))
                (boxes:height node)))
         (boxes::render-node-text-wrap node)))))
 
 (test render-node-text-wrap-empty-text-terminates
-  "Empty text finishes, as one empty line at the default line height of 20 (+2px padding)."
+  "Empty text finishes, as one empty line at the default line height of 20."
   (with-cairo-context
     (with-time-limit (3)
       (let ((node (wrap-test-node "" 100)))
@@ -782,7 +780,14 @@ non-empty, and there are exactly as many lines as needed."
         (is (= 22 (boxes:height node)))
         (boxes::render-node-text-wrap node)))))
 
+
 ;;; ========================= boxes node-left and node-up ======================
+;;; node-left lays children out right to left: the first child sits at the right
+;;; edge and each later child goes to its left. node-up is the vertical
+;;; equivalent: the first child sits at the bottom and later children stack
+;;; above it. ADD-CHILD places each child as it is added, using the container's
+;;; declared size; GROW, which ADD-CHILDREN calls last, then resizes the
+;;; container to its content and repositions every child.
 (defun left-fixture ()
   "A node-left at (10 20) holding a 40x30 and a 60x50 child, with absolute
 coordinates computed. Returns (values row c1 c2)."
@@ -802,21 +807,22 @@ coordinates computed. Returns (values row c1 c2)."
 
 ;;; ------------------------------- node-left ----------------------------------
 (test node-left-layout-sizing-and-positions
-  "Width is the sum of the children, height the tallest; child positions reflect ADD-CHILD + GROW."
+  "Width is the sum of the children, height the tallest; the first child is rightmost."
   (multiple-value-bind (row c1 c2) (left-fixture)
     (is (= 100 (boxes:width row)))
     (is (= 50 (boxes:height row)))
     (is (= 60 (boxes:x (boxes:coordinates-relative c1))))
-    (is (= -20 (boxes:x (boxes:coordinates-relative c2))))
+    (is (= 0  (boxes:x (boxes:coordinates-relative c2))))
     (is (= 0  (boxes:y (boxes:coordinates-relative c1))))
     (is (= 0  (boxes:y (boxes:coordinates-relative c2))))
+    ;; absolute = the row's own position (10 20) plus the relative position
     (is (= 70 (boxes:x (boxes:coordinates-absolute c1))))
-    (is (= -10 (boxes:x (boxes:coordinates-absolute c2))))
+    (is (= 10 (boxes:x (boxes:coordinates-absolute c2))))
     (is (= 20 (boxes:y (boxes:coordinates-absolute c1))))
     (is (= 20 (boxes:y (boxes:coordinates-absolute c2))))))
 
 (test node-left-three-children-accumulate-from-the-right
-  "Three children placed via ADD-CHILD and resized via GROW."
+  "With three children each one lands to the left of everything added before it."
   (let ((row (boxes:make-node-left 0 0 0 0 "gray"))
         (c1  (boxes:make-node-down 0 0 10 5  "red"))
         (c2  (boxes:make-node-down 0 0 20 15 "green"))
@@ -824,7 +830,7 @@ coordinates computed. Returns (values row c1 c2)."
     (boxes:add-children row (list c1 c2 c3))
     (is (= 60 (boxes:width row)))
     (is (= 15 (boxes:height row)))
-    (is (equal '(50 20 -20)
+    (is (equal '(50 30 0)
                (mapcar (lambda (c) (boxes:x (boxes:coordinates-relative c)))
                        (list c1 c2 c3))))))
 
@@ -844,7 +850,7 @@ coordinates computed. Returns (values row c1 c2)."
     (is (equal (list c1 c2 c3) (boxes:children row)))))
 
 (test node-left-grow-shrinks-container-to-its-content
-  "ADD-CHILDREN replaces the declared size and repositions children."
+  "ADD-CHILDREN replaces the declared size and the provisional positions."
   (let ((row (boxes:make-node-left 0 0 100 40 "gray"))
         (c1  (boxes:make-node-down 0 0 30 10 "red"))
         (c2  (boxes:make-node-down 0 0 20 10 "green")))
@@ -852,15 +858,18 @@ coordinates computed. Returns (values row c1 c2)."
     (is (= 50 (boxes:width row)))
     (is (= 10 (boxes:height row)))
     (is (= 20 (boxes:x (boxes:coordinates-relative c1))))
-    (is (= 10 (boxes:x (boxes:coordinates-relative c2))))))
+    (is (= 0  (boxes:x (boxes:coordinates-relative c2))))))
 
 (test node-left-hit-testing-picks-the-deepest-box
-  "Hovered nodes include matching containers and children."
+  "A point over a child hits the child; a point over bare container hits the container."
   (let ((boxes:*model* (boxes:make-model)))
     (multiple-value-bind (row c1 c2) (left-fixture)
-      (is (equal (list row) (hovered-nodes 60 30 row c1 c2)))
-      (is (equal (list row c1) (hovered-nodes 90 30 row c1 c2)))
+      ;; c2 spans x 10-70, y 20-70; c1 spans x 70-110, y 20-50
+      (is (equal (list c2)  (hovered-nodes 60 30 row c1 c2)))
+      (is (equal (list c1)  (hovered-nodes 90 30 row c1 c2)))
+      ;; below the shorter c1 but inside the row
       (is (equal (list row) (hovered-nodes 90 60 row c1 c2)))
+      ;; outside everything
       (is (null (hovered-nodes 200 200 row c1 c2))))))
 
 ;;; -------------------------------- node-up -----------------------------------
@@ -877,21 +886,22 @@ coordinates computed. Returns (values column c1 c2)."
     (values column c1 c2)))
 
 (test node-up-layout-sizing-and-positions
-  "Height is the sum of the children, width the widest."
+  "Height is the sum of the children, width the widest; the first child is at the bottom."
   (multiple-value-bind (column c1 c2) (up-fixture)
     (is (= 60 (boxes:width column)))
     (is (= 80 (boxes:height column)))
     (is (= 50 (boxes:y (boxes:coordinates-relative c1))))
-    (is (= -20 (boxes:y (boxes:coordinates-relative c2))))
+    (is (= 0  (boxes:y (boxes:coordinates-relative c2))))
     (is (= 0  (boxes:x (boxes:coordinates-relative c1))))
     (is (= 0  (boxes:x (boxes:coordinates-relative c2))))
+    ;; absolute = the column's own position (10 20) plus the relative position
     (is (= 10 (boxes:x (boxes:coordinates-absolute c1))))
     (is (= 10 (boxes:x (boxes:coordinates-absolute c2))))
     (is (= 70 (boxes:y (boxes:coordinates-absolute c1))))
-    (is (= 0  (boxes:y (boxes:coordinates-absolute c2))))))
+    (is (= 20 (boxes:y (boxes:coordinates-absolute c2))))))
 
 (test node-up-three-children-stack-from-the-bottom
-  "Three children placed via ADD-CHILD and resized via GROW."
+  "With three children each one lands above everything added before it."
   (let ((column (boxes:make-node-up 0 0 0 0 "gray"))
         (c1     (boxes:make-node-down 0 0 5  10 "red"))
         (c2     (boxes:make-node-down 0 0 25 20 "green"))
@@ -899,7 +909,7 @@ coordinates computed. Returns (values column c1 c2)."
     (boxes:add-children column (list c1 c2 c3))
     (is (= 25 (boxes:width column)))
     (is (= 60 (boxes:height column)))
-    (is (equal '(50 20 -20)
+    (is (equal '(50 30 0)
                (mapcar (lambda (c) (boxes:y (boxes:coordinates-relative c)))
                        (list c1 c2 c3))))))
 
@@ -919,7 +929,7 @@ coordinates computed. Returns (values column c1 c2)."
     (is (equal (list c1 c2 c3) (boxes:children column)))))
 
 (test node-up-grow-shrinks-container-to-its-content
-  "ADD-CHILDREN replaces the declared size and repositions children."
+  "ADD-CHILDREN replaces the declared size and the provisional positions."
   (let ((column (boxes:make-node-up 0 0 40 100 "gray"))
         (c1     (boxes:make-node-down 0 0 10 30 "red"))
         (c2     (boxes:make-node-down 0 0 20 20 "green")))
@@ -927,15 +937,18 @@ coordinates computed. Returns (values column c1 c2)."
     (is (= 20 (boxes:width column)))
     (is (= 50 (boxes:height column)))
     (is (= 20 (boxes:y (boxes:coordinates-relative c1))))
-    (is (= 10 (boxes:y (boxes:coordinates-relative c2))))))
+    (is (= 0  (boxes:y (boxes:coordinates-relative c2))))))
 
 (test node-up-hit-testing-picks-the-deepest-box
-  "Hovered nodes include matching containers and children."
+  "A point over a child hits the child; a point over bare container hits the container."
   (let ((boxes:*model* (boxes:make-model)))
     (multiple-value-bind (column c1 c2) (up-fixture)
-      (is (equal (list column c2) (hovered-nodes 30 40 column c1 c2)))
-      (is (equal (list column c1) (hovered-nodes 30 90 column c1 c2)))
-      (is (equal (list column)     (hovered-nodes 60 90 column c1 c2)))
+      ;; c2 spans x 10-70, y 20-70; c1 spans x 10-50, y 70-100
+      (is (equal (list c2)     (hovered-nodes 30 40 column c1 c2)))
+      (is (equal (list c1)     (hovered-nodes 30 90 column c1 c2)))
+      ;; right of the narrower c1 but inside the column
+      (is (equal (list column) (hovered-nodes 60 90 column c1 c2)))
+      ;; outside everything
       (is (null (hovered-nodes 200 200 column c1 c2))))))
 
 ;;; ------------------------- empty containers (all four) ----------------------
@@ -953,7 +966,6 @@ coordinates computed. Returns (values column c1 c2)."
 ;;; ========================= gui-color additional tests =======================
 (test set-rgba-applies-cached-color
   "SET-RGBA parses and applies a valid color without error."
-  (%ensure-gir-namespaces)
   (with-cairo-context
     (gui-color:clear-rgba-cache)
     (is-true (progn (gui-color:set-rgba "blue") t))
@@ -975,8 +987,7 @@ coordinates computed. Returns (values column c1 c2)."
 ;;; ========================= gui-menu additional tests ========================
 (test prepare-section-and-build-items
   "PREPARE-SECTION and BUILD-ITEMS construct valid GIO menu structures."
-  (%ensure-gir-namespaces)
-  (let* ((item (%test-gio-call "MAKE-MENU-ITEM" :label "Open" :detailed-action "app.open"))
+  (let* ((item (gio:make-menu-item :label "Open" :detailed-action "app.open"))
          (section-model (gui-menu:build-items item))
          (section (gui-menu:prepare-section "File" section-model)))
     (is-true (not (null section-model)))
@@ -984,8 +995,7 @@ coordinates computed. Returns (values column c1 c2)."
 
 (test prepare-item-radio-sets-action-and-target
   "PREPARE-ITEM-RADIO creates a menu item targeting the expected action."
-  (%ensure-gir-namespaces)
-  (let* ((menu (%test-gio-call "MAKE-MENU"))
+  (let* ((menu (gio:make-menu))
          (item (gui-menu:prepare-item-radio nil nil menu "Fast" "speed" "fast")))
     (is-true (gui-menu::%menu-item-p item))))
 
@@ -1007,17 +1017,16 @@ coordinates computed. Returns (values column c1 c2)."
       (is-true (gui-app:current-focus-window gui-app:*lisp-app* win)))))
 
 (test window-creation-from-menu-sets-lisp-window-focus
-  "WINDOW-CREATION-FROM-MENU stores the LISP-WINDOW instance in CURRENT-FOCUS."
-  (with-fresh-app
-    (let ((win (make-instance 'gui-window:lisp-window)))
-      (gui-window-gtk:window-creation-from-menu :menu-win nil win)
-      (is (eq win (gui-app:current-focus gui-app:*lisp-app*)))
-      (is-true (gui-app:current-focus-window gui-app:*lisp-app* win)))))
+      "WINDOW-CREATION-FROM-MENU stores the LISP-WINDOW instance in CURRENT-FOCUS."
+      (with-fresh-app
+          (let ((win (make-instance 'gui-window:lisp-window)))
+            (gui-window-gtk:window-creation-from-menu :menu-win nil win)
+            (is (eq win (gui-app:current-focus gui-app:*lisp-app*)))
+            (is-true (gui-app:current-focus-window gui-app:*lisp-app* win)))))
 
 ;;; ========================= boxes rendering & edge cases =====================
 (test render-box-and-node-character-with-hover-frame
   "RENDER draws boxes and characters, including hover frame when hovered."
-  (%ensure-gir-namespaces)
   (with-cairo-context
     (let* ((boxes:*model* (boxes:make-model))
            (box (boxes:make-node 10 10 50 40 "red"))
@@ -1033,7 +1042,6 @@ coordinates computed. Returns (values column c1 c2)."
 
 (test render-node-text-truncate-and-wrap-modes
   "RENDER handles both :TRUNCATE and :WRAP modes and rejects unknown wrap modes."
-  (%ensure-gir-namespaces)
   (with-cairo-context
     (let ((trunc-node (make-instance 'boxes:node-text
                                      :coordinates-relative (boxes:make-coordinates-relative 0 0)
@@ -1142,7 +1150,6 @@ and FLUSH-DAMAGE consumes and dispatches them to REDRAW-CANVAS."
 (test with-damage-clip-restricts-drawing-to-valid-rects
   "WITH-DAMAGE-CLIP clips Cairo output to valid damage rects on an active context
 and runs BODY untouched when no context or no valid rects are present."
-  (%ensure-gir-namespaces)
   ;; Outside any Cairo context, BODY still executes cleanly
   (let ((ran-outside nil))
     (gui-drawing:with-damage-clip ('((:x 0 :y 0 :w 50 :h 50)))

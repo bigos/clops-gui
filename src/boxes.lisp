@@ -2,7 +2,8 @@
 
 (defpackage #:boxes
   (:use #:cl)
-  (:import-from :serapeum #:~>)
+  (:import-from :serapeum #:~> #:@)
+  (:import-from :bigos-macros #:decft #:with-base-defclass)
   (:import-from :defclass-std #:defclass/std)
   (:export
    #:*default-line-height*
@@ -10,19 +11,30 @@
    #:absolute-coordinates
    #:add-child
    #:add-children
+   #:bbx
+   #:bby
    #:bchar
+   #:box
    #:boxes-window
    #:children
-   #:color
+   #:coordinates
    #:coordinates-absolute
    #:coordinates-relative
+   #:font-color
+   #:font-face
+   #:font-slant
    #:font-size
+   #:font-weight
    #:grow
+   #:grh
+   #:grw
    #:height
+   #:main
    #:make-coordinates-absolute
    #:make-coordinates-relative
    #:make-model
    #:make-node
+   #:make-node-auto
    #:make-node-down
    #:make-node-left
    #:make-node-right
@@ -33,15 +45,17 @@
    #:node
    #:node-character
    #:node-down
+   #:node-horizontal
    #:node-left
    #:node-right
    #:node-text
    #:node-up
+   #:node-vertical
    #:parent
    #:render
+   #:render-frame
    #:split-text-into-lines
    #:string-in-width
-   #:text
    #:width
    #:wrap
    #:x
@@ -49,339 +63,484 @@
 
 (in-package #:boxes)
 
-(defparameter *default-line-height* 20)
+;;; --- classes ----------------------------------------------------------------
+(with-base-defclass coordinates () ((x :type integer) (y :type integer))
+  coordinates-absolute
+  coordinates-relative)
+
+(defclass/std boxes-window (gui-window:lisp-window)
+  ((width)
+   (height)))
+;;; and more classes in a separate file
+
+(defclass/std box ()
+  ((parent)
+   (coordinates-relative :type coordinates-relative)
+   (coordinates-absolute :type coordinates-absolute)
+   (width)
+   (height)
+   (color)
+   (children)))
+
+(defclass/std node (box)
+  ())
+
+(defclass/std node-text (box)
+  ((text)
+   (wrap :std 'truncate :type symbol)))
+
+(defclass/std node-character (box)
+  ((bchar)
+   (font-size :std 15)
+   (font-color :std "black")
+   (font-face :std *default-font-face*)
+   (font-slant :std :normal)
+   (font-weight :std :normal)))
+
+(defclass/std node-horizontal (node)
+  ())
+
+(defclass/std node-vertical (node)
+  ())
+
+(defclass/std node-right (node-horizontal)
+  ())
+
+(defclass/std node-left (node-horizontal)
+  ())
+
+(defclass/std node-down (node-vertical)
+  ())
+
+(defclass/std node-up (node-vertical)
+  ())
+
+;;; !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
 (defclass/std model ()
-  ((mouse-position :documentation "Cons with x and y coordinates of the mouse.")))
+  ((bbx)
+   (bby)
+   (grw)
+   (grh)
+   (tbw)
+   (mouse-position)))
+
+;;; ========================== font defaults ===================================
+(defparameter *default-font-face* "Ubuntu Mono")
+(defparameter *default-font-size* 20)
+(defparameter *default-line-height* 20)
 
 (defparameter *model* nil)
 
+(defun apply-default-text-font (&optional (face *default-font-face*)
+                                          (size *default-font-size*))
+  "Configure the current Cairo context with the default text font face and size."
+  (cairo:select-font-face face :normal :normal)
+  (cairo:set-font-size size))
+
+;;; ========================== constructors ====================================
 (defun make-model ()
-  (make-instance 'model))
-
-(defclass/std coordinates ()
-  ((x :type number)
-   (y :type number)))
-
-(defclass/std coordinates-relative (coordinates)
-  ())
-
-(defclass/std coordinates-absolute (coordinates)
-  ())
-
-(defun make-coordinates-relative (x y)
-  (make-instance 'coordinates-relative :x x :y y))
+  (make-instance 'model
+                 :bbx 20
+                 :bby 20
+                 :grw 30
+                 :grh 30
+                 :tbw 60))
 
 (defun make-coordinates-absolute (x y)
   (make-instance 'coordinates-absolute :x x :y y))
 
-(defclass/std boxes-window ()
-  ((width :type (or null real))
-   (height :type (or null real))))
+(defun make-coordinates-relative (x y)
+  (make-instance 'coordinates-relative :x x :y y))
 
-(defclass/std node ()
-  ((coordinates-relative :type coordinates-relative)
-   (coordinates-absolute :type coordinates-absolute)
-   (width :type (or null real))
-   (height :type (or null real))
-   (color :type (or null string))
-   (parent :type (or null node))
-   (children :type list :std '())))
-
-(defclass/std node-right (node) ())
-(defclass/std node-left  (node) ())
-(defclass/std node-down  (node) ())
-(defclass/std node-up    (node) ())
-
-(defclass/std node-character (node)
-  ((bchar :type character)
-   (font-size :type (or null number) :std 18)))
-
-(defclass/std node-text (node)
-  ((text :type string)
-   (font-size :type (or null number) :std 18)
-   (wrap :type (or null symbol) :std nil)))
-
-(defun make-node (x y w h color &optional (class 'node))
-  (make-instance class
+(defun make-node (x y width height color)
+  (make-instance 'node
                  :coordinates-relative (make-coordinates-relative x y)
-                 :width w
-                 :height h
+                 :width width
+                 :height height
                  :color color))
 
-(defun make-node-right (x y w h color)
-  (make-node x y w h color 'node-right))
+(defun make-node-right (x y width height color)
+  (make-instance 'node-right
+                 :coordinates-relative (make-coordinates-relative x y)
+                 :width width
+                 :height height
+                 :color color))
 
-(defun make-node-left (x y w h color)
-  (make-node x y w h color 'node-left))
+(defun make-node-left (x y width height color)
+  (make-instance 'node-left
+                 :coordinates-relative (make-coordinates-relative x y)
+                 :width width
+                 :height height
+                 :color color))
 
-(defun make-node-down (x y w h color)
-  (make-node x y w h color 'node-down))
+(defun make-node-down (x y width height color)
+  (make-instance 'node-down
+                 :coordinates-relative (make-coordinates-relative x y)
+                 :width width
+                 :height height
+                 :color color))
 
-(defun make-node-up (x y w h color)
-  (make-node x y w h color 'node-up))
+(defun make-node-up (x y width height color)
+  (make-instance 'node-up
+                 :coordinates-relative (make-coordinates-relative x y)
+                 :width width
+                 :height height
+                 :color color))
 
-(defgeneric add-child (container child))
-(defgeneric add-children (container children))
-(defgeneric grow (container))
-(defgeneric absolute-coordinates (node))
-(defgeneric mouse-over-p (node))
-(defgeneric render (node))
+(defun make-node-auto (width height color)
+  (make-instance 'node
+                 :width width
+                 :height height
+                 :color color))
 
-(defmethod add-child ((container node) (child node))
-  (setf (parent child) container)
-  (unless (slot-boundp child 'coordinates-relative)
-    (setf (coordinates-relative child) (make-coordinates-relative 0 0)))
-  (let ((cw (or (width container) 0))
-        (ch (or (height container) 0))
-        (w (or (width child) 0))
-        (h (or (height child) 0)))
-    (etypecase container
-      (node-right
-       (let ((x-acc (loop for c in (children container)
-                          sum (or (width c) 0))))
-         (setf (x (coordinates-relative child)) x-acc
-               (y (coordinates-relative child)) 0)))
-      (node-left
-       (let ((right-used (loop for c in (children container)
-                               sum (or (width c) 0))))
-         (setf (x (coordinates-relative child)) (- cw right-used w)
-               (y (coordinates-relative child)) 0)))
-      (node-down
-       (let ((y-acc (loop for c in (children container)
-                          sum (or (height c) 0))))
-         (setf (x (coordinates-relative child)) 0
-               (y (coordinates-relative child)) y-acc)))
-      (node-up
-       (let ((bottom-used (loop for c in (children container)
-                                sum (or (height c) 0))))
-         (setf (x (coordinates-relative child)) 0
-               (y (coordinates-relative child)) (- ch bottom-used h))))
-      (node
-       nil)))
-  (setf (children container) (append (children container) (list child)))
-  child)
+;;; ========================== methods =========================================
+(defmethod under-mouse-p :before ((node box))
+  (absolute-coordinates node))
 
-(defmethod add-children ((container node) children-list)
-  (dolist (ch children-list)
-    (add-child container ch))
-  (grow container)
-  (children container))
+(defmethod under-mouse-p ((node box))
+  (when *model*
+    (let ((acx (x (coordinates-absolute node)))
+          (acy (y (coordinates-absolute node)))
+          (mpx (car (mouse-position *model*)))
+          (mpy (cdr (mouse-position *model*))))
+      (and acx
+           acy
+           mpx
+           mpy
+           (<= acx mpx (+ acx (width node)))
+           (<= acy mpy (+ acy (height node)))))))
 
-(defmethod grow ((container node))
-  (let ((kids (children container)))
-    (etypecase container
-      (node-right
-       (let ((total-w (loop for c in kids sum (or (width c) 0)))
-             (max-h   (loop for c in kids maximize (or (height c) 0))))
-         (setf (width container) total-w
-               (height container) max-h)
-         (loop for c in kids
-               for x = 0 then (+ x (or (width c) 0))
-               do (setf (x (coordinates-relative c)) x
-                        (y (coordinates-relative c)) 0))))
-      (node-left
-       (let ((total-w (loop for c in kids sum (or (width c) 0)))
-             (max-h   (loop for c in kids maximize (or (height c) 0))))
-         (setf (width container) total-w
-               (height container) max-h)
-         (loop for c in kids
-               for right-used = 0 then (+ right-used (or (width c) 0))
-               for w = (or (width c) 0)
-               do (setf (x (coordinates-relative c)) (- total-w right-used w)
-                        (y (coordinates-relative c)) 0))))
-      (node-down
-       (let ((max-w   (loop for c in kids maximize (or (width c) 0)))
-             (total-h (loop for c in kids sum (or (height c) 0))))
-         (setf (width container) max-w
-               (height container) total-h)
-         (loop for c in kids
-               for y = 0 then (+ y (or (height c) 0))
-               do (setf (x (coordinates-relative c)) 0
-                        (y (coordinates-relative c)) y))))
-      (node-up
-       (let ((max-w   (loop for c in kids maximize (or (width c) 0)))
-             (total-h (loop for c in kids sum (or (height c) 0))))
-         (setf (width container) max-w
-               (height container) total-h)
-         (loop for c in kids
-               for bottom-used = 0 then (+ bottom-used (or (height c) 0))
-               for h = (or (height c) 0)
-               do (setf (x (coordinates-relative c)) 0
-                        (y (coordinates-relative c)) (- total-h bottom-used h)))))
-      (node
-       nil)))
-  container)
+(defmethod mouse-over-p ((node box))
+  (and (under-mouse-p node)
+       (notany #'under-mouse-p (children node))))
 
-(defmethod absolute-coordinates ((n node))
-  (let* ((rel (if (slot-boundp n 'coordinates-relative)
-                  (coordinates-relative n)
-                  (make-coordinates-relative 0 0)))
-         (rx (x rel))
-         (ry (y rel))
-         (p (parent n)))
-    (multiple-value-bind (px py)
-        (if p
-            (let ((abs (if (slot-boundp p 'coordinates-absolute)
-                           (coordinates-absolute p)
-                           (absolute-coordinates p))))
-              (values (x abs) (y abs)))
-            (values 0 0))
-      (let ((abs (make-coordinates-absolute (+ px rx) (+ py ry))))
-        (setf (coordinates-absolute n) abs)
-        abs))))
+(defmethod absolute-coordinates ((node box))
+  (if (null (parent node))
+      (setf (coordinates-absolute node)
+            (make-coordinates-absolute
+             (x (coordinates-relative node))
+             (y (coordinates-relative node))))
+      (setf (coordinates-absolute node)
+            (make-coordinates-absolute
+             (+ (x (coordinates-relative node))
+                (x (coordinates-absolute (parent node))))
+             (+ (y (coordinates-relative node))
+                (y (coordinates-absolute (parent node))))))))
 
-(defmethod mouse-over-p ((n node))
-  (let ((pos (and *model* (mouse-position *model*))))
-    (when (and pos
-               (car pos)
-               (cdr pos)
-               (slot-boundp n 'coordinates-absolute)
-               (width n)
-               (height n))
-      (let* ((mx (car pos))
-             (my (cdr pos))
-             (abs (coordinates-absolute n))
-             (ax (x abs))
-             (ay (y abs))
-             (w (width n))
-             (h (height n)))
-        (and (<= ax mx (+ ax w))
-             (<= ay my (+ ay h)))))))
+(defmethod render :before ((node box))
+  (absolute-coordinates node))
 
-(defun %muffle-cairo-warning (condition)
-  (when (alexandria:starts-with-subseq
-         "function returned with status ~a"
-         (simple-condition-format-control condition))
-    (muffle-warning condition)))
+(defmethod render ((node box))
+  (when (color node)
+    (gui-color:set-rgba (color node))
+    (cairo:rectangle (x (coordinates-absolute node))
+                     (y (coordinates-absolute node))
+                     (width node)
+                     (height node))
+    (cairo:fill-path))
+  ;; frame
+  (when (mouse-over-p node)
+    (render-frame node)))
 
-(defun string-in-width (text box-width)
-  (check-type text string)
+(defmethod render :after ((node node))
+  (loop for c in (children node)
+        do (render c)))
+
+(defun string-in-width (str box-width)
+  "Return (values TEXT WIDTH HEIGHT): the longest leading part of STR whose width
+  fits in BOX-WIDTH minus a 16px margin, and the measured size of that part.
+
+  At least one character is returned when STR is non-empty, even if it does not
+  fit, because RENDER-NODE-TEXT-WRAP splits text into chunks of the returned
+  length and could never finish on an empty chunk. For an empty STR the result is
+  (values \"\" 0 *DEFAULT-LINE-HEIGHT*): an empty string still occupies one line,
+  so callers can use HEIGHT without a NIL check."
+  (check-type str string)
   (check-type box-width real)
-  (if (zerop (length text))
+  (apply-default-text-font)
+  (if (zerop (length str))
+      ;; BUG #4 FIX: return a real height for the empty case, not NIL, so no
+      ;; caller has to special-case it. Matches the one-line convention that
+      ;; RENDER-NODE-TEXT-WRAP and UPDATE-WRAPPED-HEIGHT use elsewhere.
       (values "" 0 *default-line-height*)
-      (let ((usable-w (max 0 (- box-width 16))))
-        (handler-bind ((simple-warning #'%muffle-cairo-warning))
-          (cairo:select-font-face "Ubuntu Mono" :normal :normal)
-          (cairo:set-font-size 20)
-          (let* ((len (length text))
-                 (best-n 1))
-            (loop for n from 1 to len
-                  for sub = (subseq text 0 n)
-                  for w = (nth-value 2 (cairo:text-extents sub))
-                  when (<= w usable-w)
-                    do (setf best-n n))
-            (let* ((chosen (subseq text 0 best-n)))
-              (multiple-value-bind (xb yb w h)
-                  (cairo:text-extents chosen)
-                (declare (ignore xb yb))
-                (values chosen w h))))))))
+      (flet ((extents (text)
+               (multiple-value-bind (xb yb width height)
+                   (handler-bind
+                       ((alexandria:simple-style-warning
+                          (lambda (warning)
+                            (when (alexandria:starts-with-subseq
+                                   "bare references to struct types are deprecated."
+                                   (simple-condition-format-control warning))
+                              (muffle-warning warning)))))
+                     (cairo:text-extents text))
+                 (declare (ignore xb yb))
+                 (cons width height))))
+        (let ((limit (- box-width 16))
+              (best-length 0)
+              (best-extents nil))
+          (loop for i from 1 to (length str)
+                for prefix = (subseq str 0 i)
+                for wh = (extents prefix)
+                do (when (and (plusp best-length) (> (car wh) limit))
+                     (loop-finish))
+                   (setf best-length i
+                         best-extents wh))
+          (values (subseq str 0 best-length)
+                  (if best-extents (car best-extents) 0)
+                  (and best-extents (cdr best-extents)))))))
+
+(defun render-node-text-truncate (node)
+  (gui-color:set-rgba (color node))
+  (cairo:rectangle (x (coordinates-absolute node))
+                   (y (coordinates-absolute node))
+                   (width node)
+                   (height node))
+  (cairo:fill-path)
+
+  (multiple-value-bind (str width height)
+      (string-in-width (text node) (width node))
+    (declare (ignore width))
+    ;; BUG #4 FIX: HEIGHT is always a positive integer now (STRING-IN-WIDTH
+    ;; defaults empty text to *DEFAULT-LINE-HEIGHT*). The OR is belt-and-braces,
+    ;; kept so a future change to STRING-IN-WIDTH cannot silently break this
+    ;; caller.
+    (setf height (or height *default-line-height*))
+    (cairo:move-to (x (coordinates-absolute node))
+                   (+ height (y (coordinates-absolute node))))
+    (gui-color:set-rgba "black")
+    (cairo:show-text str)))
 
 (defun split-text-into-lines (text line-length)
-  (check-type text string)
-  (check-type line-length (integer 1 *))
+  "Split TEXT into consecutive chunks of LINE-LENGTH characters. Every chunk but
+  the last is exactly LINE-LENGTH long; the last holds the remainder and is never
+  empty, so text that fits exactly gets no trailing blank line. Empty TEXT gives
+  one empty line, so a node still occupies a line. LINE-LENGTH must be a positive
+  integer, which also rules out a zero step that would never finish."
+  (check-type line-length (integer 1))
   (if (zerop (length text))
       (list "")
       (loop for start from 0 below (length text) by line-length
-            collect (subseq text start (min (length text) (+ start line-length))))))
+            collect (subseq text start (min (length text)
+                                            (+ start line-length))))))
 
-(defun update-wrapped-height (node)
-  (let* ((lines (split-text-into-lines (text node)
-                                       (max 1 (floor (/ (max 1 (- (or (width node) 20) 16)) 12)))))
-         (line-h (+ 2 *default-line-height*)))
-    (setf (height node) (* (length lines) line-h))))
+(defun wrapped-text-layout (text box-width)
+  "Return (values LINES LINE-HEIGHT TOTAL-HEIGHT) for TEXT wrapped to BOX-WIDTH
+  using the current Cairo font configuration. Does not mutate any node."
+  (check-type text string)
+  (check-type box-width real)
+  (multiple-value-bind (sample line-width raw-height)
+      (string-in-width text box-width)
+    (declare (ignore line-width))
+    ;; BUG #4 FIX: RAW-HEIGHT is always a positive integer now, so this OR is
+    ;; defensive rather than load-bearing. Kept for the same reason as the OR
+    ;; in RENDER-NODE-TEXT-TRUNCATE.
+    (let* ((line-height (or raw-height *default-line-height*))
+           (lines (split-text-into-lines text (max 1 (length sample))))
+           (total-height (* (+ line-height 2) (length lines))))
+      (values lines line-height total-height))))
+
+(defmethod update-wrapped-height ((node node-text))
+  "Compute and store the wrapped height for NODE from its current TEXT and WIDTH."
+  (multiple-value-bind (lines line-height total-height)
+      (wrapped-text-layout (text node) (width node))
+    (declare (ignore lines line-height))
+    (setf (height node) total-height)))
 
 (defun render-node-text-wrap (node)
-  (let* ((abs (if (slot-boundp node 'coordinates-absolute)
-                  (coordinates-absolute node)
-                  (absolute-coordinates node)))
-         (ax (x abs))
-         (ay (y abs))
-         (w (or (width node) 100))
-         (line-len (max 1 (floor (/ (max 1 (- w 16)) 12))))
-         (lines (split-text-into-lines (text node) line-len))
-         (line-h (+ 2 *default-line-height*)))
-    (when cairo:*context*
-      (handler-bind ((simple-warning #'%muffle-cairo-warning))
-        (cairo:select-font-face "Ubuntu Mono" :normal :normal)
-        (cairo:set-font-size (or (font-size node) 18))
-        (loop for line in lines
-              for idx from 0
-              do (cairo:move-to ax (+ ay (* (1+ idx) line-h) -4))
-                 (cairo:show-text line))))))
+  (multiple-value-bind (text-fragments line-height computed-height)
+      (wrapped-text-layout (text node) (width node))
+    (let ((draw-height (or (height node) computed-height)))
+      (gui-color:set-rgba (color node))
+      (cairo:rectangle (x (coordinates-absolute node))
+                       (y (coordinates-absolute node))
+                       (width node)
+                       draw-height)
+      (cairo:fill-path)
+      (loop for tf in text-fragments
+            for line = 1 then (1+ line)
+            do (cairo:move-to (x (coordinates-absolute node))
+                              (+ (* line line-height) (y (coordinates-absolute node))))
+               (gui-color:set-rgba "black")
+               (cairo:show-text tf)))))
 
-(defmethod render ((n node))
-  (let* ((abs (if (slot-boundp n 'coordinates-absolute)
-                  (coordinates-absolute n)
-                  (absolute-coordinates n)))
-         (ax (x abs))
-         (ay (y abs))
-         (w (or (width n) 0))
-         (h (or (height n) 0)))
-    (when (and cairo:*context* (color n))
-      (gui-color:set-rgba (color n))
-      (cairo:rectangle ax ay w h)
-      (cairo:fill-path))
-    (when (and cairo:*context* (mouse-over-p n))
-      (gui-color:set-rgba "black")
-      (cairo:set-line-width 1.0)
-      (cairo:rectangle ax ay w h)
-      (cairo:stroke))
-    (dolist (ch (children n))
-      (render ch))))
+(defmethod render ((node node-text))
+  ;; text
+  (apply-default-text-font)
 
-(defmethod render ((n node-character))
-  (let* ((abs (if (slot-boundp n 'coordinates-absolute)
-                  (coordinates-absolute n)
-                  (absolute-coordinates n)))
-         (ax (x abs))
-         (ay (y abs))
-         (w (or (width n) 10))
-         (h (or (height n) *default-line-height*)))
-    (when (and cairo:*context* (color n))
-      (gui-color:set-rgba (color n))
-      (cairo:rectangle ax ay w h)
-      (cairo:fill-path))
-    (when cairo:*context*
-      (handler-bind ((simple-warning #'%muffle-cairo-warning))
-        (cairo:select-font-face "Ubuntu Mono" :normal :normal)
-        (cairo:set-font-size (or (font-size n) 18))
-        (gui-color:set-rgba "black")
-        (cairo:move-to ax (+ ay h -4))
-        (cairo:show-text (string (bchar n)))))
-    (when (and cairo:*context* (mouse-over-p n))
-      (gui-color:set-rgba "black")
-      (cairo:set-line-width 1.0)
-      (cairo:rectangle ax ay w h)
-      (cairo:stroke))
-    (dolist (ch (children n))
-      (render ch))))
+  (case (wrap node)
+    (truncate
+     (render-node-text-truncate node))
+    (wrap
+     (render-node-text-wrap node))
+    (t (error "unhandled wrap ~s" (wrap node))))
 
-(defmethod render ((n node-text))
-  (let* ((abs (if (slot-boundp n 'coordinates-absolute)
-                  (coordinates-absolute n)
-                  (absolute-coordinates n)))
-         (ax (x abs))
-         (ay (y abs))
-         (w (or (width n) 100))
-         (h (or (height n) *default-line-height*)))
-    (when (and cairo:*context* (color n))
-      (gui-color:set-rgba (color n))
-      (cairo:rectangle ax ay w h)
-      (cairo:fill-path))
-    (case (wrap n)
-      ((nil truncate)
-       (when cairo:*context*
-         (let ((shown (string-in-width (text n) w)))
-           (handler-bind ((simple-warning #'%muffle-cairo-warning))
-             (cairo:select-font-face "Ubuntu Mono" :normal :normal)
-             (cairo:set-font-size (or (font-size n) 18))
-             (gui-color:set-rgba "black")
-             (cairo:move-to ax (+ ay h -4))
-             (cairo:show-text shown)))))
-      ((wrap boxes:wrap)
-       (render-node-text-wrap n))
-      (otherwise
-       (error "Unknown wrap mode ~S on node-text" (wrap n))))
-    (dolist (ch (children n))
-      (render ch))))
+  ;; frame
+  (when (mouse-over-p node)
+    (render-frame node)))
+
+(defmethod render ((node node-character))
+  (gui-color:set-rgba (color node))
+  (cairo:rectangle (x (coordinates-absolute node))
+                   (y (coordinates-absolute node))
+                   (width node)
+                   (height node))
+  (cairo:fill-path)
+
+  (cairo:select-font-face (font-face node) (font-slant node) (font-weight node))
+  (cairo:set-font-size (font-size node))
+  (cairo:move-to (x (coordinates-absolute node))
+                 (+ (y (coordinates-absolute node))
+                    (1+ (floor (* (/ 3 4) (font-size node))))))
+  (gui-color:set-rgba (font-color node))
+  (cairo:show-text (format nil "~A" (bchar node)))
+  ;; frame
+  (when (mouse-over-p node)
+    (render-frame node)))
+
+(defmethod render-frame ((node box))
+  (cairo:set-line-width 2.5)
+
+  (gui-color:set-rgba "blue")
+  (cairo:move-to
+   (x (coordinates-absolute node))
+   (y (coordinates-absolute node)))
+  (cairo:line-to
+   (+ (width node) (x (coordinates-absolute node)))
+   (y (coordinates-absolute node)))
+  (cairo:line-to
+   (+ (width node) (x (coordinates-absolute node)))
+   (+ (height node) (y (coordinates-absolute node))))
+  (cairo:stroke)
+
+  (gui-color:set-rgba "red")
+  (cairo:move-to
+   (+ (width node) (x (coordinates-absolute node)))
+   (+ (height node) (y (coordinates-absolute node))))
+  (cairo:line-to
+   (x (coordinates-absolute node))
+   (+ (height node) (y (coordinates-absolute node))))
+  (cairo:line-to
+   (x (coordinates-absolute node))
+   (y (coordinates-absolute node)))
+  (cairo:stroke))
+
+;;; ============================================================================
+(defun %max-children-dimension (box dimension)
+  (or (loop for c in (children box)
+            maximize (funcall dimension c))
+      0))
+
+(defmethod grow ((box box))
+  nil)
+
+(defmethod grow ((box node-right))
+  (setf (width box) (%sum-children-dimension box 'width)
+        (height box) (%max-children-dimension box 'height)))
+
+(defmethod grow ((box node-left))
+  (let ((w (%sum-children-dimension box 'width))
+        (h (%max-children-dimension box 'height)))
+    (setf (width box) w)
+    (loop for c in (reverse (children box))
+          for sw = (width c) then (+ sw (width c))
+          do (setf (coordinates-relative c)
+                   (make-coordinates-relative (- sw (width c)) 0)))
+    (setf (height box) h)))
+
+(defmethod grow ((box node-down))
+  (setf (width box) (%max-children-dimension box 'width)
+        (height box) (%sum-children-dimension box 'height)))
+
+(defmethod grow ((box node-up))
+  (let ((w (%max-children-dimension box 'width))
+        (h (%sum-children-dimension box 'height)))
+    (setf (width box) w
+          (height box) h)
+    (loop for c in (reverse (children box))
+          for sh = (height c) then (+ sh (height c))
+          do (setf (coordinates-relative c)
+                   (make-coordinates-relative 0 (- sh (height c)))))))
+
+;;; ============================================================================
+(defun %sum-children-dimension (parent dimension)
+  (loop for c in (children parent)
+        summing (funcall dimension c)))
+
+(defmethod add-child :before ((parent box) (child box))
+  (setf (parent child) parent))
+
+(defmethod add-child ((parent box) (child box))
+  (assert (slot-boundp child 'coordinates-relative) nil "coordinates-relative must be set"))
+
+(defmethod add-child :after ((parent box) (child box))
+  (setf (children parent) (append (children parent) (list child))))
+
+(defmethod add-child ((parent node-right) (child box))
+  (setf (coordinates-relative child)
+        (make-coordinates-relative (%sum-children-dimension parent 'width)
+                                   0)))
+
+(defmethod add-child ((parent node-left) (child box))
+  (setf (coordinates-relative child)
+        (make-coordinates-relative (- (width parent)
+                                      (%sum-children-dimension parent 'width)
+                                      (width child))
+                                   0)))
+
+(defmethod add-child ((parent node-down) (child box))
+  (setf (coordinates-relative child)
+        (make-coordinates-relative 0
+                                   (%sum-children-dimension parent 'height))))
+
+(defmethod add-child ((parent node-up) (child box))
+  (setf (coordinates-relative child)
+        (make-coordinates-relative 0
+                                   (- (height parent)
+                                      (%sum-children-dimension parent 'height)
+                                      (height child)))))
+
+;;; ============================================================================
+(defmethod add-children ((parent box) children)
+  "Adds children. Returns parent."
+  (loop for cx in children
+        do (if (and (atom cx) cx) ; leaf node
+               (add-child parent cx)
+               (loop for c in cx
+                     do (add-child parent c))))
+  (grow parent)
+  parent)
+
+;;; --- inspectors -------------------------------------------------------------
+(defun print-object-inner (obj stream)
+  (print-unreadable-object (obj stream :type t :identity t)
+    #+sbcl
+    (format stream "~a"
+            (loop for sl in (sb-mop:class-slots (class-of obj))
+                  for slot-name = (sb-mop:slot-definition-name sl)
+                  collect (cons slot-name
+                                (if (slot-boundp obj slot-name)
+                                    (format nil "~S" (slot-value obj slot-name))
+                                    "---unbound---"))))
+    #-sbcl
+    (format stream "~S" (type-of obj))))
+
+(defmethod print-object ((obj box) stream)
+  (print-unreadable-object (obj stream :type t :identity t)
+    (format stream "~a - ~S ~S"
+            (color obj)
+            (if (slot-boundp obj 'coordinates-absolute)
+                (cons (x (coordinates-absolute obj))
+                      (y (coordinates-absolute obj)))
+                :unbound-absolute)
+            (if (slot-boundp obj 'coordinates-relative)
+                (cons (x (coordinates-relative obj))
+                      (y (coordinates-relative obj)))
+                :unbound-relative))))
+
+(defmethod print-object ((obj node-character) stream)
+  (print-unreadable-object (obj stream :type t :identity t)
+    (format stream "~S" (bchar obj))))
+
+(defmethod print-object ((obj coordinates) stream)
+  (print-object-inner obj stream))

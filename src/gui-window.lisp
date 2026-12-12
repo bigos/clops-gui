@@ -44,42 +44,6 @@
    (active-damage-rects :std '()
                         :documentation "Normalized damage rects active during the current draw pass")))
 
-(defun %gtk4-fn (name)
-  (let* ((pkg (or (find-package :gtk4)
-                  (error "GTK4 package is not loaded yet")))
-         (sym (or (find-symbol (string name) pkg)
-                  (error "GTK4:~A is not defined yet" name))))
-    (fdefinition sym)))
-
-(defun %gtk4-setf-fn (name)
-  (let* ((pkg (or (find-package :gtk4)
-                  (error "GTK4 package is not loaded yet")))
-         (sym (or (find-symbol (string name) pkg)
-                  (error "GTK4:~A is not defined yet" name))))
-    (fdefinition `(setf ,sym))))
-
-(defun %gtk4-widget-first-child (widget)
-  (when widget
-    (funcall (%gtk4-fn "WIDGET-FIRST-CHILD") widget)))
-
-(defun %gtk4-widget-queue-draw (widget)
-  (funcall (%gtk4-fn "WIDGET-QUEUE-DRAW") widget))
-
-(defun %gtk4-root-focus (root)
-  (funcall (%gtk4-fn "ROOT-FOCUS") root))
-
-(defun (setf %gtk4-root-focus) (value root)
-  (funcall (%gtk4-setf-fn "ROOT-FOCUS") value root))
-
-(defun %gtk4-widget-focusable-p (widget)
-  (funcall (%gtk4-fn "WIDGET-FOCUSABLE-P") widget))
-
-(defun (setf %gtk4-widget-focusable-p) (value widget)
-  (funcall (%gtk4-setf-fn "WIDGET-FOCUSABLE-P") value widget))
-
-(defun %gtk4-widget-grab-focus (widget)
-  (funcall (%gtk4-fn "WIDGET-GRAB-FOCUS") widget))
-
 ;;; ========================== window manipulation =============================
 (defun %normalize-damage-rect (rect)
   "Normalize RECT (a plist (:x ... :y ... :w ... :h ...) or list (x y w h))
@@ -175,16 +139,14 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
              (uiop:symbol-call :gui-drawing :simulate-draw-func sim-win log))))
       (t
        (let ((canvas (or (gir-canvas window)
-                         (serapeum:~>> (gir-window window)
-                                        %gtk4-widget-first-child
-                                        %gtk4-widget-first-child)))
+                         (serapeum:~> window gir-window gtk4:widget-first-child gtk4:widget-first-child)))
              (prev-active (active-damage-rects window)))
          (when canvas
            (unwind-protect
                 (progn
                   (when rects
                     (setf (active-damage-rects window) rects))
-                  (%gtk4-widget-queue-draw canvas))
+                  (gtk4:widget-queue-draw canvas))
              (setf (active-damage-rects window) prev-active))))))))
 
 (defmethod window-resize (w h win)
@@ -209,14 +171,14 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
   (let* ((win (gir-window lisp-window))
          (canvas (and win
                       (or (gir-canvas lisp-window)
-                          (serapeum:~>> win
-                                         %gtk4-widget-first-child
-                                         %gtk4-widget-first-child)))))
+                          (serapeum:~> win
+                                       gtk4:widget-first-child
+                                       gtk4:widget-first-child)))))
     (when win
-      (setf (%gtk4-root-focus win) nil)
+      (setf (gtk4:root-focus win) nil)
       (if canvas
           (progn
-            (unless (%gtk4-widget-focusable-p canvas)
-              (setf (%gtk4-widget-focusable-p canvas) t))
-            (%gtk4-widget-grab-focus canvas))
-          (setf (%gtk4-root-focus win) win)))))
+            (unless (gtk4:widget-focusable-p canvas)
+              (setf (gtk4:widget-focusable-p canvas) t))
+            (gtk4:widget-grab-focus canvas))
+          (setf (gtk4:root-focus win) win)))))
