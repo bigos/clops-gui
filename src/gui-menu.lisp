@@ -49,6 +49,12 @@
                 (glib:make-string-variant :string string)))
     item))
 
+(defun %variant-bool-p (variant)
+  (let ((sym (find-symbol "VARIANT-BOOLEAN" :glib)))
+    (if (and sym (fboundp sym))
+        (not (null (funcall sym variant)))
+        (not (zerop (glib:variant-hash variant))))))
+
 (defun prepare-item-bool (lisp-window app menu label action-name default &key (disabled nil))
   (let ((action (gio:make-stateful-simple-action :name action-name
                                                  :parameter-type nil
@@ -61,14 +67,13 @@
     (gtk4:connect action "activate"
                   (lambda (event parameter)
                     (declare (ignore event parameter))
-                    (let ((next-val (if (zerop (glib:variant-hash (gio:action-state action)))
-                                        t
-                                        nil)))
+                    (let* ((current-bool (%variant-bool-p (gio:action-state action)))
+                           (next-val (not current-bool)))
                       (gio:action-change-state action
                                                (glib:make-boolean-variant :value next-val))
                       (gui-events:de-menu-bool lisp-window
                                              action-name
-                                             (glib:variant-hash (gio:action-state action))))))
+                                             next-val))))
     (gobj:object-unref action))
 
   (gio:make-menu-item :model menu
