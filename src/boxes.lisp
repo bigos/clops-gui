@@ -223,17 +223,19 @@
        (notany #'under-mouse-p (children node))))
 
 (defmethod absolute-coordinates ((node box))
-  (if (null (parent node))
-      (setf (coordinates-absolute node)
-            (make-coordinates-absolute
-             (x (coordinates-relative node))
-             (y (coordinates-relative node))))
-      (setf (coordinates-absolute node)
-            (make-coordinates-absolute
-             (+ (x (coordinates-relative node))
-                (x (coordinates-absolute (parent node))))
-             (+ (y (coordinates-relative node))
-                (y (coordinates-absolute (parent node))))))))
+  (when (slot-boundp node 'coordinates-relative)
+    (let ((p (parent node)))
+      (when (and p (slot-boundp p 'coordinates-relative))
+        (absolute-coordinates p))
+      (let* ((rx (x (coordinates-relative node)))
+             (ry (y (coordinates-relative node)))
+             (parent-abs (and p
+                              (slot-boundp p 'coordinates-absolute)
+                              (coordinates-absolute p)))
+             (px (if parent-abs (x parent-abs) 0))
+             (py (if parent-abs (y parent-abs) 0)))
+        (setf (coordinates-absolute node)
+              (make-coordinates-absolute (+ rx px) (+ ry py)))))))
 
 (defmethod render :before ((node box))
   (absolute-coordinates node))
