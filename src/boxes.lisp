@@ -408,31 +408,27 @@
     (render-frame node)))
 
 (defmethod render-frame ((node box))
-  (cairo:set-line-width 2.5)
+  (when (and (slot-boundp node 'coordinates-absolute)
+             (realp (width node))
+             (realp (height node)))
+    (let* ((abs-coords (coordinates-absolute node))
+           (x0 (x abs-coords))
+           (y0 (y abs-coords))
+           (x1 (+ x0 (width node)))
+           (y1 (+ y0 (height node))))
+      (cairo:set-line-width 2.5)
 
-  (gui-color:set-rgba "blue")
-  (cairo:move-to
-   (x (coordinates-absolute node))
-   (y (coordinates-absolute node)))
-  (cairo:line-to
-   (+ (width node) (x (coordinates-absolute node)))
-   (y (coordinates-absolute node)))
-  (cairo:line-to
-   (+ (width node) (x (coordinates-absolute node)))
-   (+ (height node) (y (coordinates-absolute node))))
-  (cairo:stroke)
+      (gui-color:set-rgba "blue")
+      (cairo:move-to x0 y0)
+      (cairo:line-to x1 y0)
+      (cairo:line-to x1 y1)
+      (cairo:stroke)
 
-  (gui-color:set-rgba "red")
-  (cairo:move-to
-   (+ (width node) (x (coordinates-absolute node)))
-   (+ (height node) (y (coordinates-absolute node))))
-  (cairo:line-to
-   (x (coordinates-absolute node))
-   (+ (height node) (y (coordinates-absolute node))))
-  (cairo:line-to
-   (x (coordinates-absolute node))
-   (y (coordinates-absolute node)))
-  (cairo:stroke))
+      (gui-color:set-rgba "red")
+      (cairo:move-to x1 y1)
+      (cairo:line-to x0 y1)
+      (cairo:line-to x0 y0)
+      (cairo:stroke))))
 
 ;;; ============================================================================
 (defun %max-children-dimension (box dimension)
@@ -448,6 +444,11 @@
         do (incf used extent)
            (setf (coordinates-relative child)
                  (funcall make-coords (- total-extent used)))))
+
+(defmethod grow :before ((box box))
+  (dolist (child (children box))
+    (when (children child)
+      (grow child))))
 
 (defmethod grow ((box box))
   nil)
