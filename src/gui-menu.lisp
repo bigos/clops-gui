@@ -57,7 +57,7 @@
                        (or label "")
                        (or detailed-action ""))))
     (when model
-      (gir:invoke model "append_item" item))
+      (funcall (gir:nget model "append_item") item))
     item))
 
 (defun %make-section-menu-item (&key label section)
@@ -91,7 +91,7 @@
                                 :detailed-action detailed-action))
          (variant-ctor (gir:nget (%glib-ns) "Variant" "new_string"))
          (target-variant (funcall variant-ctor string)))
-    (gir:invoke item "set_action_and_target_value" detailed-action target-variant)
+    (funcall (gir:nget item "set_action_and_target_value") detailed-action target-variant)
     item))
 
 (defun prepare-item-bool (lisp-window app menu label action-name default &key (disabled nil))
@@ -158,10 +158,10 @@
   (loop for i in items
         do (cond
              ((%menu-item-p i)
-              (gir:invoke submenu "append_item" i))
+              (funcall (gir:nget submenu "append_item") i))
              ((and (consp i)
                    (eq :submenu (first i)))
-              (gir:invoke submenu "append_submenu" (second i) (third i)))
+              (funcall (gir:nget submenu "append_submenu") (second i) (third i)))
              (t
               (error "unexpected menu item or option ~S" i)))))
 
