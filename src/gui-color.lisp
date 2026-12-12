@@ -36,13 +36,17 @@
                      (error "GDK:RGBA-PARSE is not defined yet"))))
     (funcall (symbol-function fn-sym) pointer color)))
 
+(defun %gdk-ns ()
+  (let ((req (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir))))
+    (funcall req "Gdk" "4.0")))
+
 (defun color-to-rgba (color)
   (let ((gdk-ns (%gdk-ns)))
     (cffi:with-foreign-object (rgba '(:struct gdk-rgba))
       (let ((pointer (make-instance 'gir::struct-instance
                                     :class (gir:nget gdk-ns "RGBA")
                                     :this rgba)))
-        (let ((valid-color (%gdk-rgba-parse pointer color)))
+        (let ((valid-color (gir:invoke pointer "parse" color)))
           (cffi:with-foreign-slots ((red green blue alpha) rgba (:struct gdk-rgba))
             (list valid-color red green blue alpha)))))))
 
