@@ -183,16 +183,14 @@
 
 ;;; === main & simulation ======================================================
 (defun menu-bar (app lisp-window)
-  (let ((menu (gio:make-menu)))
-    (gui-menu:build-menu
-     menu
-     (gui-menu:prepare-submenu
-      "Counter"
-      (gui-menu:prepare-section
-       nil
-       (gui-menu:build-items
-        (gui-menu:prepare-item-simple lisp-window app menu "Reset" "reset")
-        (gui-menu:prepare-item-simple lisp-window app menu "Quit" "quit")))))
+  (let ((menu (gui-menu:build-items
+               (gui-menu:prepare-submenu
+                "Counter"
+                (gui-menu:prepare-section
+                 nil
+                 (gui-menu:build-items
+                  (gui-menu:prepare-item-simple lisp-window app nil "Reset" "reset")
+                  (gui-menu:prepare-item-simple lisp-window app nil "Quit" "quit")))))))
     menu))
 
 (defun init (&optional (initial-value 0))

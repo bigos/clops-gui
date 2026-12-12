@@ -27,9 +27,33 @@
 (defparameter *initial-window-height* 200)
 (defparameter *initial-title* "change me")
 
+(defun %gir-sym (pkg-name sym-name)
+  (let* ((pkg (or (find-package pkg-name)
+                  (error "~A package is not loaded yet" pkg-name)))
+         (sym (or (find-symbol (string sym-name) pkg)
+                  (error "~A:~A is not defined yet" pkg-name sym-name))))
+    sym))
+
+(defun %gir-call (pkg-name fn-name &rest args)
+  (apply (symbol-function (%gir-sym pkg-name fn-name)) args))
+
+(defun %gir-setf (pkg-name fn-name value &rest args)
+  (apply (fdefinition `(setf ,(%gir-sym pkg-name fn-name))) value args))
+
+(defun %gir-val (pkg-name sym-name)
+  (let ((sym (%gir-sym pkg-name sym-name)))
+    (unless (boundp sym)
+      (error "~A:~A is unbound" pkg-name sym-name))
+    (symbol-value sym)))
+
+(defun %gir-class (pkg-name cls-name)
+  (let* ((sym (%gir-sym pkg-name cls-name))
+         (cls (find-class sym nil)))
+    (or cls (error "~A:~A is not a class" pkg-name cls-name))))
+
 (defun %active-gtk-window ()
-  (let ((app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*))))
-    (and app (gtk4:application-active-window app))))
+  (let ((app (and gui-app:*lisp-app* (%gir-call :gui-app "GTK4-APP" gui-app:*lisp-app*))))
+    (and app (%gir-call :gtk4 "APPLICATION-ACTIVE-WINDOW" app))))
 
 ;; =========================== clipboard =======================================
 (cffi:defcfun ("g_type_from_name" %g-type-from-name) :uint64
@@ -53,11 +77,13 @@
                       (first (app-windows))))
          (win (cond ((null raw-win) nil)
                     ((typep raw-win 'sb-sys:system-area-pointer)
-                     (gobj:pointer-object raw-win 'gtk4:application-window))
+                     (%gir-call :gobj "POINTER-OBJECT"
+                                raw-win
+                                (%gir-class :gtk4 "APPLICATION-WINDOW")))
                     (t raw-win)))
-         (display (and win (gtk4:widget-display win))))
+         (display (and win (%gir-call :gtk4 "WIDGET-DISPLAY" win))))
     (when display
-      (gdk:display-clipboard display))))
+      (%gir-call :gdk "DISPLAY-CLIPBOARD" display))))
 
 (defun clipboard-set-text (text)
   (check-type text string)
@@ -68,7 +94,7 @@
         (unwind-protect
              (progn
                (gir::gvalue-set gv text)
-               (gdk:clipboard-set cb gv))
+               (%gir-call :gdk "CLIPBOARD-SET" cb gv))
           (gir::gvalue-free gv))))
     text))
 
@@ -79,9 +105,13 @@
          (fn (%pop-clipboard-callback id)))
     (when fn
       (handler-case
-          (let* ((cb (gobj:pointer-object source-object 'gdk:clipboard))
-                 (result (gobj:pointer-object res 'gio:async-result))
-                 (text (gdk:clipboard-read-text-finish cb result)))
+          (let* ((cb (%gir-call :gobj "POINTER-OBJECT"
+                                source-object
+                                (%gir-class :gdk "CLIPBOARD")))
+                 (result (%gir-call :gobj "POINTER-OBJECT"
+                                    res
+                                    (%gir-class :gio "ASYNC-RESULT")))
+                 (text (%gir-call :gdk "CLIPBOARD-READ-TEXT-FINISH" cb result)))
             (funcall fn text))
         (error (err)
           (format *debug-io* "~&[gui-window-gtk] Clipboard read error: ~S~%" err)
@@ -93,11 +123,11 @@
     (if cb
         (let* ((id (%register-clipboard-callback on-text))
                (user-data (cffi:make-pointer id)))
-          (gdk:clipboard-read-text-async
-           cb
-           (cffi:null-pointer)
-           (cffi:callback %clipboard-read-text-cb)
-           user-data))
+          (%gir-call :gdk "CLIPBOARD-READ-TEXT-ASYNC"
+                     cb
+                     (cffi:null-pointer)
+                     (cffi:callback %clipboard-read-text-cb)
+                     user-data))
         (funcall on-text nil))))
 
 ;; =========================== dialogs =========================================
@@ -109,13 +139,19 @@
                                     (data :pointer))
   (declare (ignore data))
   (format *debug-io* "~&[gui-window-gtk] Running file dialog save callback~%")
-  (let* ((dialog (gobj:pointer-object source-object 'gtk4:file-dialog))
-         (result (gobj:pointer-object res 'gio:async-result)))
+  (let* ((dialog (%gir-call :gobj "POINTER-OBJECT"
+                              source-object
+                              (%gir-class :gtk4 "FILE-DIALOG")))
+         (result (%gir-call :gobj "POINTER-OBJECT"
+                            res
+                            (%gir-class :gio "ASYNC-RESULT"))))
     (handler-case
-        (let ((file (gtk4:file-dialog-save-finish dialog result)))
-          (format *debug-io* "~&[gui-window-gtk] Selected ~S~%" (gio:file-uri file))
+        (let ((file (%gir-call :gtk4 "FILE-DIALOG-SAVE-FINISH" dialog result)))
+          (format *debug-io* "~&[gui-window-gtk] Selected ~S~%"
+                  (%gir-call :gio "FILE-URI" file))
           (when (and gui-app:*client* (gui-app:client-save-file gui-app:*client*))
-            (funcall (gui-app:client-save-file gui-app:*client*) (selected-value (gio:file-uri file)))))
+            (funcall (gui-app:client-save-file gui-app:*client*)
+                     (selected-value (%gir-call :gio "FILE-URI" file)))))
       (error (se)
         (format *debug-io* "~&[gui-window-gtk] We had error ~S~%" se)
         (when (and gui-app:*client* (gui-app:client-cancel-save gui-app:*client*))
@@ -124,31 +160,40 @@
 (defun present-file-save-dialog (&key title initial-folder initial-file)
   (format *debug-io* "~&[gui-window-gtk] Running save dialog title ~S, folder ~S, file ~S~%"
           title initial-folder initial-file)
-  (let ((file-dialog (gtk4:make-file-dialog)))
+  (let ((file-dialog (%gir-call :gtk4 "MAKE-FILE-DIALOG")))
     (when title
       (setf (gir:property file-dialog 'title) title))
     (when initial-file
-      (setf (gir:property file-dialog 'initial-file) (gio:file-new-for-path initial-file)))
+      (setf (gir:property file-dialog 'initial-file)
+            (%gir-call :gio "FILE-NEW-FOR-PATH" initial-file)))
     (when initial-folder
-      (setf (gir:property file-dialog 'initial-folder) (gio:file-new-for-path initial-folder)))
-    (gtk4:file-dialog-save file-dialog
-                           (or (%active-gtk-window) (cffi:null-pointer))
-                           (cffi:null-pointer)
-                           (cffi:callback %save-func)
-                           (cffi:null-pointer))))
+      (setf (gir:property file-dialog 'initial-folder)
+            (%gir-call :gio "FILE-NEW-FOR-PATH" initial-folder)))
+    (%gir-call :gtk4 "FILE-DIALOG-SAVE"
+               file-dialog
+               (or (%active-gtk-window) (cffi:null-pointer))
+               (cffi:null-pointer)
+               (cffi:callback %save-func)
+               (cffi:null-pointer))))
 
 (cffi:defcallback %open-func :void ((source-object :pointer)
                                     (res :pointer)
                                     (data :pointer))
   (declare (ignore data))
   (format *debug-io* "~&[gui-window-gtk] Running file dialog open callback~%")
-  (let* ((dialog (gobj:pointer-object source-object 'gtk4:file-dialog))
-         (result (gobj:pointer-object res 'gio:async-result)))
+  (let* ((dialog (%gir-call :gobj "POINTER-OBJECT"
+                              source-object
+                              (%gir-class :gtk4 "FILE-DIALOG")))
+         (result (%gir-call :gobj "POINTER-OBJECT"
+                            res
+                            (%gir-class :gio "ASYNC-RESULT"))))
     (handler-case
-        (let ((file (gtk4:file-dialog-open-finish dialog result)))
-          (format *debug-io* "~&[gui-window-gtk] Result of file ~S~%" (gio:file-uri file))
+        (let ((file (%gir-call :gtk4 "FILE-DIALOG-OPEN-FINISH" dialog result)))
+          (format *debug-io* "~&[gui-window-gtk] Result of file ~S~%"
+                  (%gir-call :gio "FILE-URI" file))
           (when (and gui-app:*client* (gui-app:client-open-file gui-app:*client*))
-            (funcall (gui-app:client-open-file gui-app:*client*) (selected-value (gio:file-uri file)))))
+            (funcall (gui-app:client-open-file gui-app:*client*)
+                     (selected-value (%gir-call :gio "FILE-URI" file)))))
       (error (se)
         (declare (ignore se))
         (when (and gui-app:*client* (gui-app:client-cancel-open gui-app:*client*))
@@ -156,66 +201,69 @@
 
 (defun present-file-open-dialog (&key title initial-folder)
   (format *debug-io* "~&[gui-window-gtk] Running file dialog open~%")
-  (let ((file-dialog (gtk4:make-file-dialog)))
+  (let ((file-dialog (%gir-call :gtk4 "MAKE-FILE-DIALOG")))
     (when title
       (setf (gir:property file-dialog 'title) title))
     (when initial-folder
-      (setf (gir:property file-dialog 'initial-folder) (gio:file-new-for-path initial-folder)))
-    (gtk4:file-dialog-open file-dialog
-                           (or (%active-gtk-window) (cffi:null-pointer))
-                           (cffi:null-pointer)
-                           (cffi:callback %open-func)
-                           (cffi:null-pointer))))
+      (setf (gir:property file-dialog 'initial-folder)
+            (%gir-call :gio "FILE-NEW-FOR-PATH" initial-folder)))
+    (%gir-call :gtk4 "FILE-DIALOG-OPEN"
+               file-dialog
+               (or (%active-gtk-window) (cffi:null-pointer))
+               (cffi:null-pointer)
+               (cffi:callback %open-func)
+               (cffi:null-pointer))))
 
 (defun present-about-dialog (data)
   (let ((dialog (about-dialog data))
         (active-win (%active-gtk-window)))
-    (setf (gtk4:window-modal-p dialog) t)
+    (%gir-setf :gtk4 "WINDOW-MODAL-P" t dialog)
     (when active-win
-      (setf (gtk4:window-transient-for dialog) active-win))
-    (gtk4:window-present dialog)))
+      (%gir-setf :gtk4 "WINDOW-TRANSIENT-FOR" active-win dialog))
+    (%gir-call :gtk4 "WINDOW-PRESENT" dialog)))
 
 (defun about-dialog (data)
   (format *debug-io* "~&[gui-window-gtk] Called about dialog~%")
-  (let ((dialog (gtk4:make-about-dialog)))
-    (setf (gtk4:about-dialog-authors      dialog) (getf data :authors)
-          (gtk4:about-dialog-website      dialog) (getf data :website)
-          (gtk4:about-dialog-program-name dialog) (getf data :program-name)
-          (gtk4:about-dialog-comments     dialog) (getf data :comments)
-          (gtk4:about-dialog-license      dialog) (getf data :license)
-          (gtk4:about-dialog-system-information dialog) (getf data :system-information)
-          (gtk4:about-dialog-logo-icon-name dialog) (getf data :logo-icon-name))
+  (let ((dialog (%gir-call :gtk4 "MAKE-ABOUT-DIALOG")))
+    (%gir-setf :gtk4 "ABOUT-DIALOG-AUTHORS" (getf data :authors) dialog)
+    (%gir-setf :gtk4 "ABOUT-DIALOG-WEBSITE" (getf data :website) dialog)
+    (%gir-setf :gtk4 "ABOUT-DIALOG-PROGRAM-NAME" (getf data :program-name) dialog)
+    (%gir-setf :gtk4 "ABOUT-DIALOG-COMMENTS" (getf data :comments) dialog)
+    (%gir-setf :gtk4 "ABOUT-DIALOG-LICENSE" (getf data :license) dialog)
+    (%gir-setf :gtk4 "ABOUT-DIALOG-SYSTEM-INFORMATION" (getf data :system-information) dialog)
+    (%gir-setf :gtk4 "ABOUT-DIALOG-LOGO-ICON-NAME" (getf data :logo-icon-name) dialog)
     (values dialog)))
 
 ;; =========================== closing everything ==============================
 (defun close-all-windows-and-quit ()
-  (let ((app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*))))
+  (let ((app (and gui-app:*lisp-app* (%gir-call :gui-app "GTK4-APP" gui-app:*lisp-app*))))
     (when app
-      (loop for aw = (gtk4:application-active-window app)
+      (loop for aw = (%gir-call :gtk4 "APPLICATION-ACTIVE-WINDOW" app)
             until (null aw)
-            do (gtk4:window-close aw)))))
+            do (%gir-call :gtk4 "WINDOW-CLOSE" aw)))))
 
 ;; ============================== app windows ==================================
 (defun app-windows ()
-  (when (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*))
-    (let ((app-windows (gtk4:application-windows (gui-app:gtk4-app gui-app:*lisp-app*))))
-      (loop for pos from 0 below (glib:glist-length app-windows)
-            collect (glib:glist-nth app-windows pos)))))
+  (when (and gui-app:*lisp-app* (%gir-call :gui-app "GTK4-APP" gui-app:*lisp-app*))
+    (let ((app-windows (%gir-call :gtk4 "APPLICATION-WINDOWS"
+                                  (%gir-call :gui-app "GTK4-APP" gui-app:*lisp-app*))))
+      (loop for pos from 0 below (%gir-call :glib "GLIST-LENGTH" app-windows)
+            collect (%gir-call :glib "GLIST-NTH" app-windows pos)))))
 
 ;; ============================ key event translation ==========================
 (defun translate-key-args (args)
   (destructuring-bind (keyval keycode keymods) args
     (list
      (format nil "~A"
-             (let ((unicode (gdk:keyval-to-unicode keyval)))
+             (let ((unicode (%gir-call :gdk "KEYVAL-TO-UNICODE" keyval)))
                (if (or (zerop unicode)
                        (member keyval
-                               (list gdk:+key-escape+
-                                     gdk:+key-backspace+
-                                     gdk:+key-delete+)))
+                               (list (%gir-val :gdk "+KEY-ESCAPE+")
+                                     (%gir-val :gdk "+KEY-BACKSPACE+")
+                                     (%gir-val :gdk "+KEY-DELETE+"))))
                    ""
                    (code-char unicode))))
-     (gdk:keyval-name keyval)
+     (%gir-call :gdk "KEYVAL-NAME" keyval)
      keycode
      (remove-if (lambda (m) (member m '(:num-lock)))
                 (loop for modname in '(:shift :caps-lock :ctrl :alt
@@ -261,136 +309,140 @@
   (gui-events:de-focus-leave lisp-window))
 
 (defun window-events (window lisp-window)
-  (let ((key-controller   (gtk4:make-event-controller-key))
-        (focus-controller (gtk4:make-event-controller-focus)))
+  (let ((key-controller   (%gir-call :gtk4 "MAKE-EVENT-CONTROLLER-KEY"))
+        (focus-controller (%gir-call :gtk4 "MAKE-EVENT-CONTROLLER-FOCUS")))
 
-    (gtk4:widget-add-controller window key-controller)
-    (gtk4:widget-add-controller window focus-controller)
+    (%gir-call :gtk4 "WIDGET-ADD-CONTROLLER" window key-controller)
+    (%gir-call :gtk4 "WIDGET-ADD-CONTROLLER" window focus-controller)
 
-    (gtk4:connect key-controller "key-pressed"
-                  (lambda (e &rest args)
-                    (declare (ignore e))
-                    (%set-current-focus lisp-window)
-                    (apply #'gui-events:de-key-pressed
-                           (cons lisp-window (translate-key-args args)))))
+    (%gir-call :gtk4 "CONNECT" key-controller "key-pressed"
+               (lambda (e &rest args)
+                 (declare (ignore e))
+                 (%set-current-focus lisp-window)
+                 (apply #'gui-events:de-key-pressed
+                        (cons lisp-window (translate-key-args args)))))
 
-    (gtk4:connect key-controller "key-released"
-                  (lambda (e &rest args)
-                    (declare (ignore e))
-                    (apply #'gui-events:de-key-released
-                           (cons lisp-window (translate-key-args args)))))
+    (%gir-call :gtk4 "CONNECT" key-controller "key-released"
+               (lambda (e &rest args)
+                 (declare (ignore e))
+                 (apply #'gui-events:de-key-released
+                        (cons lisp-window (translate-key-args args)))))
 
-    (gtk4:connect focus-controller "enter"
-                  (lambda (e &rest args)
-                    (declare (ignore e args))
-                    (%set-current-focus lisp-window)
-                    (gui-events:de-focus-enter lisp-window)))
+    (%gir-call :gtk4 "CONNECT" focus-controller "enter"
+               (lambda (e &rest args)
+                 (declare (ignore e args))
+                 (%set-current-focus lisp-window)
+                 (gui-events:de-focus-enter lisp-window)))
 
-    (gtk4:connect focus-controller "leave"
-                  (lambda (e &rest args)
-                    (declare (ignore e))
-                    (window-focus-left lisp-window))))
+    (%gir-call :gtk4 "CONNECT" focus-controller "leave"
+               (lambda (e &rest args)
+                 (declare (ignore e))
+                 (window-focus-left lisp-window))))
 
-  (glib:timeout-add *timeout-period*
-                    (lambda (&rest args)
-                      (declare (ignore args))
-                      (gui-events:de-timeout lisp-window)
-                      glib:+source-continue+))
+  (%gir-call :glib "TIMEOUT-ADD" *timeout-period*
+             (lambda (&rest args)
+               (declare (ignore args))
+               (gui-events:de-timeout lisp-window)
+               (%gir-val :glib "+SOURCE-CONTINUE+")))
 
-  (gtk4:connect window "close-request"
-                (lambda (widget &rest args)
-                  (declare (ignore widget args))
-                  (when gui-app:*lisp-app*
-                    (gui-app:window-remove gui-app:*lisp-app* window))
-                  (gtk4:window-close window))))
+  (%gir-call :gtk4 "CONNECT" window "close-request"
+             (lambda (widget &rest args)
+               (declare (ignore widget args))
+               (when gui-app:*lisp-app*
+                 (gui-app:window-remove gui-app:*lisp-app* window))
+               (%gir-call :gtk4 "WINDOW-CLOSE" window))))
 
 (defun canvas-events (canvas lisp-window)
-  (let ((motion-controller (gtk4:make-event-controller-motion)))
-    (gtk4:widget-add-controller canvas motion-controller)
-    (gtk4:connect motion-controller "motion"
-                  (lambda (e &rest args)
-                    (declare (ignore e))
-                    (apply #'%note-motion (cons lisp-window args))))
-    (gtk4:connect motion-controller "enter"
-                  (lambda (e &rest args)
-                    (declare (ignore e))
-                    (apply #'%note-motion-enter (cons lisp-window args))))
-    (gtk4:connect motion-controller "leave"
-                  (lambda (e &rest args)
-                    (declare (ignore e))
-                    (%note-motion-leave lisp-window))))
+  (let ((motion-controller (%gir-call :gtk4 "MAKE-EVENT-CONTROLLER-MOTION")))
+    (%gir-call :gtk4 "WIDGET-ADD-CONTROLLER" canvas motion-controller)
+    (%gir-call :gtk4 "CONNECT" motion-controller "motion"
+               (lambda (e &rest args)
+                 (declare (ignore e))
+                 (apply #'%note-motion (cons lisp-window args))))
+    (%gir-call :gtk4 "CONNECT" motion-controller "enter"
+               (lambda (e &rest args)
+                 (declare (ignore e))
+                 (apply #'%note-motion-enter (cons lisp-window args))))
+    (%gir-call :gtk4 "CONNECT" motion-controller "leave"
+               (lambda (e &rest args)
+                 (declare (ignore e))
+                 (%note-motion-leave lisp-window))))
 
-  (let ((scroll-controller (gtk4:make-event-controller-scroll
-                            :flags gtk4:+event-controller-scroll-flags-vertical+)))
-    (gtk4:widget-add-controller canvas scroll-controller)
-    (gtk4:connect scroll-controller "scroll"
-                  (lambda (e &rest args)
-                    (declare (ignore e))
-                    (apply #'gui-events:de-scroll (cons lisp-window args)))))
+  (let ((scroll-controller (%gir-call :gtk4 "MAKE-EVENT-CONTROLLER-SCROLL"
+                                      :flags (%gir-val :gtk4 "+EVENT-CONTROLLER-SCROLL-FLAGS-VERTICAL+"))))
+    (%gir-call :gtk4 "WIDGET-ADD-CONTROLLER" canvas scroll-controller)
+    (%gir-call :gtk4 "CONNECT" scroll-controller "scroll"
+               (lambda (e &rest args)
+                 (declare (ignore e))
+                 (apply #'gui-events:de-scroll (cons lisp-window args)))))
 
-  (let ((gesture-click-controller (gtk4:make-gesture-click))
+  (let ((gesture-click-controller (%gir-call :gtk4 "MAKE-GESTURE-CLICK"))
         (click-fn (lambda (event args click-fn)
-                    (let ((current-button (gtk4:gesture-single-current-button event)))
+                    (let ((current-button (%gir-call :gtk4 "GESTURE-SINGLE-CURRENT-BUTTON" event)))
                       (funcall click-fn
                                lisp-window
                                current-button
                                (nth 1 args)
                                (nth 2 args))))))
-    (setf (gtk4:gesture-single-button gesture-click-controller) 0)
-    (gtk4:widget-add-controller canvas gesture-click-controller)
+    (%gir-setf :gtk4 "GESTURE-SINGLE-BUTTON" 0 gesture-click-controller)
+    (%gir-call :gtk4 "WIDGET-ADD-CONTROLLER" canvas gesture-click-controller)
 
-    (gtk4:connect gesture-click-controller "pressed"
-                  (lambda (event &rest args)
-                    (funcall click-fn event args #'%note-button-pressed)))
-    (gtk4:connect gesture-click-controller "released"
-                  (lambda (event &rest args)
-                    (funcall click-fn event args #'%note-button-released))))
+    (%gir-call :gtk4 "CONNECT" gesture-click-controller "pressed"
+               (lambda (event &rest args)
+                 (funcall click-fn event args #'%note-button-pressed)))
+    (%gir-call :gtk4 "CONNECT" gesture-click-controller "released"
+               (lambda (event &rest args)
+                 (funcall click-fn event args #'%note-button-released))))
 
-  (gtk4:connect canvas "notify"
-                (lambda (widget &rest args)
-                  (declare (ignore widget args))))
+  (%gir-call :gtk4 "CONNECT" canvas "notify"
+             (lambda (widget &rest args)
+               (declare (ignore widget args))))
 
-  (gtk4:connect canvas "resize"
-                (lambda (widget &rest args)
-                  (declare (ignore widget))
-                  (gui-events:de-resize lisp-window (first args) (second args)))))
+  (%gir-call :gtk4 "CONNECT" canvas "resize"
+             (lambda (widget &rest args)
+               (declare (ignore widget))
+               (gui-events:de-resize lisp-window (first args) (second args)))))
 
 (defun new-window-for-app (app window-title window-menu-fn lisp-window)
-  (let ((window (gtk4:make-application-window :application app))
+  (let ((window (%gir-call :gtk4 "MAKE-APPLICATION-WINDOW" :application app))
         (menu (when (and gui-app:*client* window-menu-fn)
                 (funcall window-menu-fn app lisp-window))))
-    (gtk4:application-add-window app window)
+    (%gir-call :gtk4 "APPLICATION-ADD-WINDOW" app window)
 
     (when menu
-      (setf (gtk4:window-handle-menubar-accel-p window) nil)
-      (unless (gtk4:application-menubar app)
-        (setf (gtk4:application-menubar app) menu))
-      (setf (gtk4:application-window-show-menubar-p window) t
-            (gui-window:gir-menu-bar lisp-window) menu))
+      (%gir-setf :gtk4 "WINDOW-HANDLE-MENUBAR-ACCEL-P" nil window)
+      (unless (%gir-call :gtk4 "APPLICATION-MENUBAR" app)
+        (%gir-setf :gtk4 "APPLICATION-MENUBAR" menu app))
+      (%gir-setf :gtk4 "APPLICATION-WINDOW-SHOW-MENUBAR-P" t window)
+      (setf (gui-window:gir-menu-bar lisp-window) menu))
 
-    (setf (gtk4:window-title window) window-title
-          (gtk4:window-default-size window) (list *initial-window-width*
-                                                  *initial-window-height*))
+    (%gir-setf :gtk4 "WINDOW-TITLE" window-title window)
+    (%gir-setf :gtk4 "WINDOW-DEFAULT-SIZE"
+               (list *initial-window-width* *initial-window-height*)
+               window)
 
-    (let ((box (gtk4:make-box :orientation gtk4:+orientation-vertical+
-                              :spacing 0)))
-      (let ((canvas (gtk4:make-drawing-area)))
-        (setf (gtk4:widget-vexpand-p canvas) t
-              (gtk4:drawing-area-draw-func canvas) (list (cffi:callback gui-drawing:%draw-func)
-                                                         (cffi:null-pointer)
-                                                         (cffi:null-pointer)))
+    (let ((box (%gir-call :gtk4 "MAKE-BOX"
+                          :orientation (%gir-val :gtk4 "+ORIENTATION-VERTICAL+")
+                          :spacing 0)))
+      (let ((canvas (%gir-call :gtk4 "MAKE-DRAWING-AREA")))
+        (%gir-setf :gtk4 "WIDGET-VEXPAND-P" t canvas)
+        (%gir-setf :gtk4 "DRAWING-AREA-DRAW-FUNC"
+                   (list (cffi:callback gui-drawing:%draw-func)
+                         (cffi:null-pointer)
+                         (cffi:null-pointer))
+                   canvas)
         (canvas-events canvas lisp-window)
-        (gtk4:widget-grab-focus canvas)
-        (gtk4:box-append box canvas)
+        (%gir-call :gtk4 "WIDGET-GRAB-FOCUS" canvas)
+        (%gir-call :gtk4 "BOX-APPEND" box canvas)
         (setf (gui-window:gir-canvas lisp-window) canvas))
-      (setf (gtk4:window-child window) box))
+      (%gir-setf :gtk4 "WINDOW-CHILD" box window))
 
     (window-events window lisp-window)
 
     (format *debug-io* "~&[gui-window-gtk] Actions defined for app ~A~%"
-            (gio:action-group-list-actions app))
+            (%gir-call :gio "ACTION-GROUP-LIST-ACTIONS" app))
 
-    (gtk4:window-present window)
+    (%gir-call :gtk4 "WINDOW-PRESENT" window)
 
     window))
 
@@ -415,7 +467,7 @@
     new-window))
 
 (defun window-creation-from-menu (window-title &optional window-menu-fn lisp-window)
-  (let ((gtk4-app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*))))
+  (let ((gtk4-app (and gui-app:*lisp-app* (%gir-call :gui-app "GTK4-APP" gui-app:*lisp-app*))))
     (unless (or gtk4-app (keywordp window-title) (null window-title))
       (error "Simulated menu window title must be a keyword or NIL, got ~S" window-title))
     (let ((new-window (window-activation-and-connection
@@ -428,27 +480,28 @@
       new-window)))
 
 (defun window-creation-from-main (app window-title &optional window-menu-fn lisp-window)
-  (gtk4:connect app "activate"
-                (lambda (app)
-                  (let ((new-window (window-activation-and-connection
-                                     gui-app:*lisp-app*
-                                     app
-                                     window-title
-                                     window-menu-fn
-                                     lisp-window)))
-                    (setf (gui-app:current-focus gui-app:*lisp-app*) (or lisp-window new-window))
-                    new-window))))
+  (%gir-call :gtk4 "CONNECT" app "activate"
+             (lambda (app)
+               (let ((new-window (window-activation-and-connection
+                                  gui-app:*lisp-app*
+                                  app
+                                  window-title
+                                  window-menu-fn
+                                  lisp-window)))
+                 (setf (gui-app:current-focus gui-app:*lisp-app*) (or lisp-window new-window))
+                 new-window))))
 
 (defun window-main (lisp-window)
-  (let ((app (gtk4:make-application :application-id "org.bigos.gtk4-example.better-menu"
-                                    :flags gio:+application-flags-flags-none+)))
+  (let ((app (%gir-call :gtk4 "MAKE-APPLICATION"
+                        :application-id "org.bigos.gtk4-example.better-menu"
+                        :flags (%gir-val :gio "+APPLICATION-FLAGS-FLAGS-NONE+"))))
     (setf gui-app:*lisp-app* (gui-app:make-lisp-app app))
     (window-creation-from-main app *initial-title*
                                (and gui-app:*client* (gui-app:client-menu-bar gui-app:*client*))
                                lisp-window)
 
-    (let ((status (gtk4:application-run app nil)))
-      (gobj:object-unref app)
+    (let ((status (%gir-call :gtk4 "APPLICATION-RUN" app nil)))
+      (%gir-call :gobj "OBJECT-UNREF" app)
       (setf gui-app:*lisp-app* nil)
       status)))
 
