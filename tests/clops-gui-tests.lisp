@@ -170,6 +170,24 @@ SECONDS. SBCL only."
     (is (null (held-buttons)))))
 
 ;;; ========================= gui-window-gtk focus & input coordination ========
+(test close-request-handler-removes-window-and-clears-damage
+      "%HANDLE-WINDOW-CLOSE-REQUEST removes the window and clears queued/active damage."
+      (with-fresh-app
+          (let ((win (make-instance 'gui-window:lisp-window)))
+            (gui-window-gtk:window-creation-from-simulation :close-win win)
+            (setf (gui-app:current-focus gui-app:*lisp-app*) win)
+            (gui-app:mouse-motion-enter win 10 20)
+            (gui-window:note-damage win '(:x 1 :y 2 :w 3 :h 4))
+            (setf (gui-window:active-damage-rects win) '((:x 5 :y 6 :w 7 :h 8)))
+
+            (gui-window-gtk::%handle-window-close-request :close-win)
+
+            (is (null (gui-app:window-get gui-app:*lisp-app* :close-win)))
+            (is (null (gui-app:current-focus gui-app:*lisp-app*)))
+            (is (null (gui-app:current-motion gui-app:*lisp-app*)))
+            (is (null (gui-window:pending-damage win)))
+            (is (null (gui-window:active-damage-rects win))))))
+
 (test focus-leave-clears-held-buttons-and-focus
   "Losing focus drops held buttons and the focused window, then notifies the client."
   (with-fresh-app
