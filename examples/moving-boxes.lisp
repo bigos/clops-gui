@@ -94,7 +94,9 @@
       (cairo:show-text "Drag me!"))))
 
 ;;; === events =================================================================
-(defmethod process-gtk-event ((lisp-window boxes-window) event args)
+(defvar *sim-boxes-window* nil)
+
+(defmethod process-gtk-event ((lisp-window gui-window:lisp-window) event args)
   (case event
     (:timeout
      nil)
@@ -148,8 +150,9 @@
     (:resize
      (destructuring-bind (new-width new-height) args
        (gui-window:window-resize new-width new-height lisp-window)
-       (setf (width lisp-window) new-width
-             (height lisp-window) new-height)))
+       (when *sim-boxes-window*
+         (setf (width *sim-boxes-window*) new-width
+               (height *sim-boxes-window*) new-height))))
 
     (:key-pressed
      (destructuring-bind (_entered key-name _key-code _mods) args
@@ -190,14 +193,15 @@
    (make-instance 'boxes-window
                   :width  gui-window-gtk:*initial-window-width*
                   :height gui-window-gtk:*initial-window-height*)))
-
 (defun experiment-init ()
   (init)
-  (let ((experimental-window
-          (make-instance 'boxes-window
-                         :width  gui-window-gtk:*initial-window-width*
-                         :height gui-window-gtk:*initial-window-height*)))
-    (setf gui-app:*lisp-app* (gui-app:make-lisp-app nil))
+  (let* ((w gui-window-gtk:*initial-window-width*)
+         (h gui-window-gtk:*initial-window-height*)
+         (experimental-window
+           (make-instance 'gui-window:lisp-window
+                          :dimensions (cons w h))))
+    (setf *sim-boxes-window* (make-instance 'boxes-window :width w :height h)
+          gui-app:*lisp-app* (gui-app:make-lisp-app nil))
     (gui-window-gtk:window-creation-from-simulation :testing experimental-window)
     experimental-window))
 
