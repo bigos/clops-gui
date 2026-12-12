@@ -249,7 +249,24 @@ Otherwise run BODY directly without clipping."
     (when (and gui-app:*client* (gui-app:client-draw gui-app:*client*) lisp-window)
       (funcall (gui-app:client-draw gui-app:*client*) lisp-window))))
 
-(defun simulate-draw-func (window &optional log &key damage-rects)
+;;; drawing callback simulation ------------------------------------------------
+(defmacro with-damage-clip ((damage-rects) &body body)
+  "If DAMAGE-RECTS contains valid rectangles and CAIRO:*CONTEXT* is active,
+save Cairo state, clip to the union of DAMAGE-RECTS, run BODY, and restore state.
+Otherwise run BODY directly without clipping."
+  (let ((rects-sym (gensym "DAMAGE-RECTS")))
+    `(let ((,rects-sym ,damage-rects))
+       (if (and ,rects-sym cairo:*context*)
+           (progn
+             (cairo:save)
+             (unwind-protect
+                  (progn
+                    (%apply-damage-rects-clip ,rects-sym)
+                    ,@body)
+               (cairo:restore)))
+           (progn ,@body)))))
+
+(defun simulate-draw-func (window &optional log &key (damage-rects nil damage-rects-p))
   (check-type window gui-window:lisp-window)
   (unless (and gui-app:*client* (gui-app:client-draw gui-app:*client*))
     (error "You forgot to set the draw function in the GUI client "))
@@ -258,7 +275,8 @@ Otherwise run BODY directly without clipping."
          (height (or (cdr dims) 100))
          (surface (cairo:create-image-surface :argb32 width height))
          (context (cairo:create-context surface))
-         (*last-damage-rects* (or (normalize-damage-rects damage-rects)
+         (*last-damage-rects* (if damage-rects-p
+                                  (normalize-damage-rects damage-rects)
                                   (active-damage-rects-for-window window))))
     (unwind-protect
          (let ((cairo:*context* context))

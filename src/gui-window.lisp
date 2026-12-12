@@ -5,8 +5,6 @@
   (:import-from :gui-app #:window-hkey)
   (:export
    #:active-damage-rects
-   #:add-child
-   #:children
    #:clear-damage
    #:damage-rects
    #:dimensions
@@ -35,37 +33,36 @@
    (gir-canvas          :type (or gir::object-instance null)
                         :documentation "Either gir canvas or null")
    (dimensions          :documentation "Cons with width and height of resized window")
-   (children            :documentation "List of widgets whose parent is the window")
    (damage-rects        :std '()
                         :documentation "Queued normalized damage rects awaiting flush")
    (active-damage-rects :std '()
                         :documentation "Normalized damage rects active during the current draw pass")))
 
 ;;; ========================== window manipulation =============================
-(defun %normalize-damage-rect (rect)
-  "Normalize RECT (a plist (:x ... :y ... :w ... :h ...) or list (x y w h))
-into a plist (:x X :y Y :w W :h H) with numeric values, or return NIL if invalid."
-  (cond
-    ((and (listp rect) (keywordp (car rect)) (getf rect :x))
-     (let ((x (getf rect :x))
-           (y (getf rect :y))
-           (w (getf rect :w))
-           (h (getf rect :h)))
-       (when (and (realp x) (realp y) (realp w) (realp h)
-                  (> w 0) (> h 0))
-         (list :x x :y y :w w :h h))))
-    ((and (listp rect) (= (length rect) 4))
-     (destructuring-bind (x y w h) rect
-       (when (and (realp x) (realp y) (realp w) (realp h)
-                  (> w 0) (> h 0))
-         (list :x x :y y :w w :h h))))
-    (t nil)))
+;; (defun %normalize-damage-rect (rect)
+;;   "Normalize RECT (a plist (:x ... :y ... :w ... :h ...) or list (x y w h))
+;; into a plist (:x X :y Y :w W :h H) with numeric values, or return NIL if invalid."
+;;   (cond
+;;     ((and (listp rect) (keywordp (car rect)) (getf rect :x))
+;;      (let ((x (getf rect :x))
+;;            (y (getf rect :y))
+;;            (w (getf rect :w))
+;;            (h (getf rect :h)))
+;;        (when (and (realp x) (realp y) (realp w) (realp h)
+;;                   (> w 0) (> h 0))
+;;          (list :x x :y y :w w :h h))))
+;;     ((and (listp rect) (= (length rect) 4))
+;;      (destructuring-bind (x y w h) rect
+;;        (when (and (realp x) (realp y) (realp w) (realp h)
+;;                   (> w 0) (> h 0))
+;;          (list :x x :y y :w w :h h))))
+;;     (t nil)))
 
-(defun %normalize-damage-rects (damage-rects)
-  (when damage-rects
-    (loop for r in damage-rects
-          for norm = (%normalize-damage-rect r)
-          when norm collect norm)))
+;; (defun %normalize-damage-rects (damage-rects)
+;;   (when damage-rects
+;;     (loop for r in damage-rects
+;;           for norm = (%normalize-damage-rect r)
+;;           when norm collect norm)))
 
 (defun note-damage (window damage)
   "Queue one damage rect or a list of damage rects on WINDOW."
@@ -76,7 +73,7 @@ into a plist (:x X :y Y :w W :h H) with numeric values, or return NIL if invalid
                                   (every #'realp damage))))
                     (list damage)
                     damage))
-         (new-rects (%normalize-damage-rects items)))
+         (new-rects (gui-drawing:normalize-damage-rects items)))
     (when new-rects
       (setf (damage-rects window)
             (append (damage-rects window) new-rects)))
@@ -120,7 +117,7 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
       (setf (active-damage-rects window) prev-active))))
 
 (defmethod redraw-canvas ((window lisp-window) &optional log &key damage-rects)
-  (let ((rects (%normalize-damage-rects damage-rects)))
+  (let ((rects (gui-drawing:normalize-damage-rects damage-rects)))
     (etypecase (gir-window window)
       (null
        nil)
