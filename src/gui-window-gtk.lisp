@@ -495,7 +495,7 @@
   (let* ((req (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir)))
          (gtk (funcall req "Gtk" "4.0"))
          (gio (funcall req "Gio" "2.0"))
-         (flags (gir:nget gio "ApplicationFlags" "flags_none"))
+         (flags (funcall (gir:nget gio "ApplicationFlags") :flags-none))
          (app (funcall (gir:nget gtk "Application" "new")
                        "org.bigos.gtk4-example.better-menu"
                        flags)))
