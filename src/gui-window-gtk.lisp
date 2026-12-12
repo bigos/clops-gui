@@ -305,3 +305,167 @@
                     (lambda (&rest args)
                       (declare (ignore args))
                       (gui-events:de-timeout lisp-window)
+                      glib:+source-continue+))
+
+  (gtk4:connect window "close-request"
+                (lambda (widget &rest args)
+                  (declare (ignore widget args))
+                  (%handle-window-close-request window)
+                  (gtk4:window-close window))))
+
+(defun canvas-events (canvas lisp-window)
+  (let ((motion-controller (gtk4:make-event-controller-motion)))
+    (gtk4:widget-add-controller canvas motion-controller)
+    (gtk4:connect motion-controller "motion"
+                  (lambda (e &rest args)
+                    (declare (ignore e))
+                    (apply #'%note-motion (cons lisp-window args))))
+    (gtk4:connect motion-controller "enter"
+                  (lambda (e &rest args)
+                    (declare (ignore e))
+                    (apply #'%note-motion-enter (cons lisp-window args))))
+    (gtk4:connect motion-controller "leave"
+                  (lambda (e &rest args)
+                    (declare (ignore e))
+                    (%note-motion-leave lisp-window))))
+
+  (let ((scroll-controller (gtk4:make-event-controller-scroll
+                            :flags gtk4:+event-controller-scroll-flags-vertical+)))
+    (gtk4:widget-add-controller canvas scroll-controller)
+    (gtk4:connect scroll-controller "scroll"
+                  (lambda (e &rest args)
+                    (declare (ignore e))
+                    (apply #'gui-events:de-scroll (cons lisp-window args)))))
+
+  (let ((gesture-click-controller (gtk4:make-gesture-click))
+        (click-fn (lambda (event args click-fn)
+                    (let ((current-button (gtk4:gesture-single-current-button event)))
+                      (funcall click-fn
+                               lisp-window
+                               current-button
+                               (nth 1 args)
+                               (nth 2 args))))))
+    (setf (gtk4:gesture-single-button gesture-click-controller) 0)
+    (gtk4:widget-add-controller canvas gesture-click-controller)
+
+    (gtk4:connect gesture-click-controller "pressed"
+                  (lambda (event &rest args)
+                    (funcall click-fn event args #'%note-button-pressed)))
+    (gtk4:connect gesture-click-controller "released"
+                  (lambda (event &rest args)
+                    (funcall click-fn event args #'%note-button-released))))
+
+  (gtk4:connect canvas "notify"
+                (lambda (widget &rest args)
+                  (declare (ignore widget args))))
+
+  (gtk4:connect canvas "resize"
+                (lambda (widget &rest args)
+                  (declare (ignore widget))
+                  (gui-events:de-resize lisp-window (first args) (second args)))))
+
+(defun new-window-for-app (app window-title window-menu-fn lisp-window)
+  (let ((window (gtk4:make-application-window :application app))
+        (menu (when (and gui-app:*client* window-menu-fn)
+                (funcall window-menu-fn app lisp-window))))
+    (gtk4:application-add-window app window)
+
+    (when menu
+      (setf (gtk4:window-handle-menubar-accel-p window) nil)
+      (unless (gtk4:application-menubar app)
+        (setf (gtk4:application-menubar app) menu))
+      (setf (gtk4:application-window-show-menubar-p window) t
+            (gui-window:gir-menu-bar lisp-window) menu))
+
+    (setf (gtk4:window-title window) window-title
+          (gtk4:window-default-size window) (list *initial-window-width*
+                                                  *initial-window-height*))
+
+    (let ((box (gtk4:make-box :orientation gtk4:+orientation-vertical+
+                              :spacing 0)))
+      (let ((canvas (gtk4:make-drawing-area)))
+        (setf (gtk4:widget-vexpand-p canvas) t
+              (gtk4:drawing-area-draw-func canvas) (list (cffi:callback gui-drawing:%draw-func)
+                                                         (cffi:null-pointer)
+                                                         (cffi:null-pointer)))
+        (canvas-events canvas lisp-window)
+        (gtk4:widget-grab-focus canvas)
+        (gtk4:box-append box canvas)
+        (setf (gui-window:gir-canvas lisp-window) canvas))
+      (setf (gtk4:window-child window) box))
+
+    (window-events window lisp-window)
+
+    (format *debug-io* "~&[gui-window-gtk] Actions defined for app ~A~%"
+            (gio:action-group-list-actions app))
+
+    (gtk4:window-present window)
+
+    window))
+
+(defun window-activation-and-connection (lisp-app gtk4-app window-title window-menu-fn lisp-window)
+  (if gtk4-app
+      (let ((new-gtk4-window (new-window-for-app gtk4-app window-title window-menu-fn lisp-window)))
+        (setf (gui-window:gir-window lisp-window) new-gtk4-window)
+        (setf (gethash (gui-app:window-hkey new-gtk4-window) (gui-app:windows lisp-app)) lisp-window))
+      (let ((new-sim-window window-title))
+        (setf (gui-window:gir-window lisp-window) new-sim-window)
+        (setf (gethash (gui-app:window-hkey new-sim-window) (gui-app:windows lisp-app)) lisp-window))))
+
+(defun window-creation-from-simulation (window-title lisp-window)
+  (assert (symbolp window-title))
+  (let ((new-window (window-activation-and-connection
+                     gui-app:*lisp-app*
+                     nil
+                     window-title
+                     nil
+                     lisp-window)))
+    (setf (gui-app:current-focus gui-app:*lisp-app*) new-window)
+    new-window))
+
+(defun window-creation-from-menu (window-title &optional window-menu-fn lisp-window)
+  (let ((gtk4-app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*))))
+    (unless (or gtk4-app (keywordp window-title) (null window-title))
+      (error "Simulated menu window title must be a keyword or NIL, got ~S" window-title))
+    (let ((new-window (window-activation-and-connection
+                       gui-app:*lisp-app*
+                       gtk4-app
+                       window-title
+                       window-menu-fn
+                       lisp-window)))
+      (setf (gui-app:current-focus gui-app:*lisp-app*) (or lisp-window new-window))
+      new-window)))
+
+(defun window-creation-from-main (app window-title &optional window-menu-fn lisp-window)
+  (gtk4:connect app "activate"
+                (lambda (app)
+                  (let ((new-window (window-activation-and-connection
+                                     gui-app:*lisp-app*
+                                     app
+                                     window-title
+                                     window-menu-fn
+                                     lisp-window)))
+                    (setf (gui-app:current-focus gui-app:*lisp-app*) (or lisp-window new-window))
+                    new-window))))
+
+(defun window-main (lisp-window)
+  (let ((app (gtk4:make-application :application-id "org.bigos.gtk4-example.better-menu"
+                                    :flags gio:+application-flags-flags-none+)))
+    (setf gui-app:*lisp-app* (gui-app:make-lisp-app app))
+    (window-creation-from-main app *initial-title*
+                               (and gui-app:*client* (gui-app:client-menu-bar gui-app:*client*))
+                               lisp-window)
+
+    (let ((status (gtk4:application-run app nil)))
+      (gobj:object-unref app)
+      (setf gui-app:*lisp-app* nil)
+      status)))
+
+(defun window-main-async (lisp-window)
+  "Run WINDOW-MAIN in a background thread so the REPL remains responsive."
+  (let ((dbg *debug-io*))
+    (bt:make-thread
+     (lambda ()
+       (let ((*debug-io* dbg))
+         (window-main lisp-window)))
+     :name "clops-gtk4-main")))
