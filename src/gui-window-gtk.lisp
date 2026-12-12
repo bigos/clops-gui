@@ -490,7 +490,6 @@
                                   lisp-window)))
                  (setf (gui-app:current-focus gui-app:*lisp-app*) (or lisp-window new-window))
                  new-window))))
-(in-package #:gui-window-gtk)
 
 (defun window-main (lisp-window)
   (let* ((req (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir)))
