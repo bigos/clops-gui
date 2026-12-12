@@ -1,40 +1,12 @@
-(defpackage #:gui-color
-  (:use #:cl)
-  (:export
-   #:clear-rgba-cache
-   #:rgba-for-color
-   #:set-rgba))
-
 (in-package #:gui-color)
-
-(declaim (optimize (speed 0) (safety 3) (debug 3)))
-
-(cffi:defcstruct gdk-rgba
-  (red   :float)
-  (green :float)
-  (blue  :float)
-  (alpha :float))
 
 (defparameter *rgba-cache* (make-hash-table :test #'equal))
 
-(defun clear-rgba-cache ()
-  (clrhash *rgba-cache*))
-
-(defun %gdk-ns ()
-  (let* ((pkg (or (find-package :gdk)
-                  (error "GDK package is not loaded yet")))
-         (ns-sym (or (find-symbol "*NS*" pkg)
-                     (error "GDK:*NS* is not defined yet"))))
-    (unless (boundp ns-sym)
-      (error "GDK:*NS* is unbound"))
-    (symbol-value ns-sym)))
-
-(defun %gdk-rgba-parse (pointer color)
-  (let* ((pkg (or (find-package :gdk)
-                  (error "GDK package is not loaded yet")))
-         (fn-sym (or (find-symbol "RGBA-PARSE" pkg)
-                     (error "GDK:RGBA-PARSE is not defined yet"))))
-    (funcall (symbol-function fn-sym) pointer color)))
+(cffi:defcstruct gdk-rgba
+  (red :float)
+  (green :float)
+  (blue :float)
+  (alpha :float))
 
 (defun %gdk-ns ()
   (let ((req (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir))))
@@ -50,17 +22,20 @@
           (cffi:with-foreign-slots ((red green blue alpha) rgba (:struct gdk-rgba))
             (list valid-color red green blue alpha)))))))
 
+(defun clear-rgba-cache ()
+  (clrhash *rgba-cache*))
+
 (defun rgba-for-color (color)
-  (multiple-value-bind (cached presentp)
-      (gethash color *rgba-cache*)
-    (if presentp
-        cached
-        (let ((parsed (color-to-rgba color)))
-          (unless (first parsed)
-            (error "~S is not a valid color" color))
-          (let ((rgba-values (rest parsed)))
-            (setf (gethash color *rgba-cache*) rgba-values)
-            rgba-values)))))
+  (or (gethash color *rgba-cache*)
+      (destructuring-bind (valid-p red green blue alpha)
+          (color-to-rgba color)
+        (unless valid-p
+          (error "Invalid color specification: ~S" color))
+        (let ((rgba (list red green blue alpha)))
+          (setf (gethash color *rgba-cache*) rgba)
+          rgba))))
 
 (defun set-rgba (color)
-  (apply #'cairo:set-source-rgba (rgba-for-color color)))
+  (destructuring-bind (red green blue alpha)
+      (rgba-for-color color)
+    (cairo:set-source-rgba red green blue alpha)))
