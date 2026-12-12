@@ -82,14 +82,10 @@
     (cairo:stroke)
     (draw-centered-label label (+ x (/ w 2.0)) (+ y 28.0) 22 "black")))
 
-(defmethod draw-window ((window boxes-window))
-  (let* ((w (or (width window)
-                (car (gui-window:dimensions window))
-                gui-window-gtk:*initial-window-width*))
-         (h (or (height window)
-                (cdr (gui-window:dimensions window))
-                gui-window-gtk:*initial-window-height*))
-         (val (if *counter* (counter-value *counter*) 0)))
+(defvar *sim-boxes-window* nil)
+
+(defun %render-counter-scene (w h)
+  (let ((val (if *counter* (counter-value *counter*) 0)))
     (cairo:set-source-rgb 0.94 0.94 0.94)
     (cairo:paint)
 
@@ -108,6 +104,26 @@
                          12
                          "#444444")))
 
+(defmethod draw-window ((window boxes-window))
+  (let* ((dims (gui-window:dimensions window))
+         (w (or (width window)
+                (car dims)
+                gui-window-gtk:*initial-window-width*))
+         (h (or (height window)
+                (cdr dims)
+                gui-window-gtk:*initial-window-height*)))
+    (%render-counter-scene w h)))
+
+(defmethod draw-window ((window gui-window:lisp-window))
+  (let* ((dims (gui-window:dimensions window))
+         (w (or (car dims)
+                (and *sim-boxes-window* (width *sim-boxes-window*))
+                gui-window-gtk:*initial-window-width*))
+         (h (or (cdr dims)
+                (and *sim-boxes-window* (height *sim-boxes-window*))
+                gui-window-gtk:*initial-window-height*)))
+    (%render-counter-scene w h)))
+
 ;;; === events =================================================================
 (defun handle-counter-key (state key-name)
   (when state
@@ -119,8 +135,6 @@
            (reset-counter state))
           (t
            nil))))
-
-(defvar *sim-boxes-window* nil)
 
 (defmethod process-gtk-event ((lisp-window gui-window:lisp-window) event args)
   (case event
@@ -237,11 +251,9 @@
 
 ;;; === main & simulation ======================================================
 (defun %gio-make-menu ()
-  (let* ((pkg (or (find-package :gio)
-                  (error "GIO package is not loaded yet")))
-         (sym (or (find-symbol "MAKE-MENU" pkg)
-                  (error "GIO:MAKE-MENU is not defined yet"))))
-    (funcall (symbol-function sym))))
+  (let* ((req (symbol-function (find-symbol "REQUIRE-NAMESPACE" :gir)))
+         (gio (funcall req "Gio" "2.0")))
+    (funcall (gir:nget gio "Menu" "new"))))
 
 (defun menu-bar (app lisp-window)
   (let ((menu (%gio-make-menu)))
