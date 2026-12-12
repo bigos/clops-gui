@@ -196,20 +196,26 @@
 
 ;;; ========================== methods =========================================
 (defmethod under-mouse-p :before ((node box))
-  (absolute-coordinates node))
+  (when (slot-boundp node 'coordinates-relative)
+    (absolute-coordinates node)))
 
 (defmethod under-mouse-p ((node box))
-  (when *model*
-    (let ((acx (x (coordinates-absolute node)))
-          (acy (y (coordinates-absolute node)))
-          (mpx (car (mouse-position *model*)))
-          (mpy (cdr (mouse-position *model*))))
-      (and acx
-           acy
-           mpx
-           mpy
-           (<= acx mpx (+ acx (width node)))
-           (<= acy mpy (+ acy (height node)))))))
+  (let* ((pos (and *model* (mouse-position *model*)))
+         (mpx (and (consp pos) (car pos)))
+         (mpy (and (consp pos) (cdr pos)))
+         (w (width node))
+         (h (height node)))
+    (when (and (realp mpx)
+               (realp mpy)
+               (realp w)
+               (realp h)
+               (slot-boundp node 'coordinates-absolute))
+      (let ((acx (x (coordinates-absolute node)))
+            (acy (y (coordinates-absolute node))))
+        (and (realp acx)
+             (realp acy)
+             (<= acx mpx (+ acx w))
+             (<= acy mpy (+ acy h)))))))
 
 (defmethod mouse-over-p ((node box))
   (and (under-mouse-p node)
