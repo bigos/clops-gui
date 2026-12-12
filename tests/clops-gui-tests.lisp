@@ -364,6 +364,11 @@ SECONDS. SBCL only."
     ;; Garbage is rejected
     (signals error (gui-menu:build-menu menu "not a menu item"))))
 
+(test variant-bool-p-reads-boolean-variants
+      "%VARIANT-BOOL-P returns T for boolean true variant and NIL for boolean false variant."
+      (is-true (gui-menu::%variant-bool-p (glib:make-boolean-variant :value t)))
+      (is-false (gui-menu::%variant-bool-p (glib:make-boolean-variant :value nil))))
+
 ;;; ========================= end-to-end client dispatch =======================
 ;;; The unit test above proves GUI-EVENTS sends flat args to its client hook.
 ;;; These tests prove real clients (counter's and moving-boxes's
@@ -1259,3 +1264,15 @@ clamp-damage-rect, bounding-damage-rect, and active-damage-rects-for-window."
                  (gui-drawing:active-damage-rects-for-window win)))
       (is (equal '((:x 9 :y 9 :w 9 :h 9))
                  (gui-drawing:active-damage-rects-for-window nil))))))
+
+;;; ========================== file dialog =====================================
+(test file-dialog-nil-file-triggers-cancel
+      "%FINISH-FILE-DIALOG-SELECTION calls ON-CANCEL when FILE is NIL."
+      (let ((cancelled nil)
+            (selected nil))
+        (gui-window-gtk::%finish-file-dialog-selection
+         nil
+         (lambda (val) (setf selected val))
+         (lambda (val) (setf cancelled val)))
+        (is (null selected))
+        (is (equal (gui-window-gtk::closed-value) cancelled))))

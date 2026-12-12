@@ -431,6 +431,15 @@
             maximize (funcall dimension c))
       0))
 
+(defun %pack-reverse-axis (children total-extent dimension make-coords)
+  "Position CHILDREN from the trailing edge inward along an axis of TOTAL-EXTENT."
+  (loop with used = 0
+        for child in (reverse children)
+        for extent = (or (funcall dimension child) 0)
+        do (incf used extent)
+           (setf (coordinates-relative child)
+                 (funcall make-coords (- total-extent used)))))
+
 (defmethod grow ((box box))
   nil)
 
@@ -441,12 +450,12 @@
 (defmethod grow ((box node-left))
   (let ((w (%sum-children-dimension box 'width))
         (h (%max-children-dimension box 'height)))
-    (setf (width box) w)
-    (loop for c in (reverse (children box))
-          for sw = (width c) then (+ sw (width c))
-          do (setf (coordinates-relative c)
-                   (make-coordinates-relative (- sw (width c)) 0)))
-    (setf (height box) h)))
+    (setf (width box) w
+          (height box) h)
+    (%pack-reverse-axis (children box)
+                        w
+                        #'width
+                        (lambda (x) (make-coordinates-relative x 0)))))
 
 (defmethod grow ((box node-down))
   (setf (width box) (%max-children-dimension box 'width)
@@ -457,10 +466,10 @@
         (h (%sum-children-dimension box 'height)))
     (setf (width box) w
           (height box) h)
-    (loop for c in (reverse (children box))
-          for sh = (height c) then (+ sh (height c))
-          do (setf (coordinates-relative c)
-                   (make-coordinates-relative 0 (- sh (height c)))))))
+    (%pack-reverse-axis (children box)
+                        h
+                        #'height
+                        (lambda (y) (make-coordinates-relative 0 y)))))
 
 ;;; ============================================================================
 (defun %sum-children-dimension (parent dimension)
@@ -482,11 +491,11 @@
                                    0)))
 
 (defmethod add-child ((parent node-left) (child box))
-  (setf (coordinates-relative child)
-        (make-coordinates-relative (- (width parent)
-                                      (%sum-children-dimension parent 'width)
-                                      (width child))
-                                   0)))
+  (let ((parent-w (or (width parent) 0))
+        (used-w (%sum-children-dimension parent 'width))
+        (child-w (or (width child) 0)))
+    (setf (coordinates-relative child)
+          (make-coordinates-relative (- parent-w used-w child-w) 0))))
 
 (defmethod add-child ((parent node-down) (child box))
   (setf (coordinates-relative child)
@@ -494,11 +503,11 @@
                                    (%sum-children-dimension parent 'height))))
 
 (defmethod add-child ((parent node-up) (child box))
-  (setf (coordinates-relative child)
-        (make-coordinates-relative 0
-                                   (- (height parent)
-                                      (%sum-children-dimension parent 'height)
-                                      (height child)))))
+  (let ((parent-h (or (height parent) 0))
+        (used-h (%sum-children-dimension parent 'height))
+        (child-h (or (height child) 0)))
+    (setf (coordinates-relative child)
+          (make-coordinates-relative 0 (- parent-h used-h child-h)))))
 
 ;;; ============================================================================
 (defmethod add-children ((parent box) children)

@@ -104,22 +104,48 @@
 (defun selected-value (selected-file-path) (cons :selected selected-file-path))
 (defun closed-value ()                     (cons :cancelled nil))
 
+(defun %finish-file-dialog-selection (file on-select on-cancel)
+  (if file
+      (let ((uri (gio:file-uri file)))
+        (format *debug-io* "~&[gui-window-gtk] Selected ~S~%" uri)
+        (when on-select
+          (funcall on-select (selected-value uri))))
+      (when on-cancel
+        (funcall on-cancel (closed-value)))))
+
 (cffi:defcallback %save-func :void ((source-object :pointer)
                                     (res :pointer)
                                     (data :pointer))
   (declare (ignore data))
   (format *debug-io* "~&[gui-window-gtk] Running file dialog save callback~%")
   (let* ((dialog (gobj:pointer-object source-object 'gtk4:file-dialog))
-         (result (gobj:pointer-object res 'gio:async-result)))
+         (result (gobj:pointer-object res 'gio:async-result))
+         (on-select (and gui-app:*client* (gui-app:client-save-file gui-app:*client*)))
+         (on-cancel (and gui-app:*client* (gui-app:client-cancel-save gui-app:*client*))))
     (handler-case
         (let ((file (gtk4:file-dialog-save-finish dialog result)))
-          (format *debug-io* "~&[gui-window-gtk] Selected ~S~%" (gio:file-uri file))
-          (when (and gui-app:*client* (gui-app:client-save-file gui-app:*client*))
-            (funcall (gui-app:client-save-file gui-app:*client*) (selected-value (gio:file-uri file)))))
+          (%finish-file-dialog-selection file on-select on-cancel))
       (error (se)
         (format *debug-io* "~&[gui-window-gtk] We had error ~S~%" se)
-        (when (and gui-app:*client* (gui-app:client-cancel-save gui-app:*client*))
-          (funcall (gui-app:client-cancel-save gui-app:*client*) (closed-value)))))))
+        (when on-cancel
+          (funcall on-cancel (closed-value)))))))
+
+(cffi:defcallback %open-func :void ((source-object :pointer)
+                                    (res :pointer)
+                                    (data :pointer))
+  (declare (ignore data))
+  (format *debug-io* "~&[gui-window-gtk] Running file dialog open callback~%")
+  (let* ((dialog (gobj:pointer-object source-object 'gtk4:file-dialog))
+         (result (gobj:pointer-object res 'gio:async-result))
+         (on-select (and gui-app:*client* (gui-app:client-open-file gui-app:*client*)))
+         (on-cancel (and gui-app:*client* (gui-app:client-cancel-open gui-app:*client*))))
+    (handler-case
+        (let ((file (gtk4:file-dialog-open-finish dialog result)))
+          (%finish-file-dialog-selection file on-select on-cancel))
+      (error (se)
+        (declare (ignore se))
+        (when on-cancel
+          (funcall on-cancel (closed-value)))))))
 
 (defun present-file-save-dialog (&key title initial-folder initial-file)
   (format *debug-io* "~&[gui-window-gtk] Running save dialog title ~S, folder ~S, file ~S~%"
@@ -136,23 +162,6 @@
                            (cffi:null-pointer)
                            (cffi:callback %save-func)
                            (cffi:null-pointer))))
-
-(cffi:defcallback %open-func :void ((source-object :pointer)
-                                    (res :pointer)
-                                    (data :pointer))
-  (declare (ignore data))
-  (format *debug-io* "~&[gui-window-gtk] Running file dialog open callback~%")
-  (let* ((dialog (gobj:pointer-object source-object 'gtk4:file-dialog))
-         (result (gobj:pointer-object res 'gio:async-result)))
-    (handler-case
-        (let ((file (gtk4:file-dialog-open-finish dialog result)))
-          (format *debug-io* "~&[gui-window-gtk] Result of file ~S~%" (gio:file-uri file))
-          (when (and gui-app:*client* (gui-app:client-open-file gui-app:*client*))
-            (funcall (gui-app:client-open-file gui-app:*client*) (selected-value (gio:file-uri file)))))
-      (error (se)
-        (declare (ignore se))
-        (when (and gui-app:*client* (gui-app:client-cancel-open gui-app:*client*))
-          (funcall (gui-app:client-cancel-open gui-app:*client*) (closed-value)))))))
 
 (defun present-file-open-dialog (&key title initial-folder)
   (format *debug-io* "~&[gui-window-gtk] Running file dialog open~%")
