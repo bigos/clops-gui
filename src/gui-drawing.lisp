@@ -1,7 +1,6 @@
 (defpackage #:gui-drawing
   (:use #:cl)
   (:export
-   #:%draw-func
    #:*image-surface-cache*
    #:*last-damage-rects*
    #:active-damage-rects-for-window
@@ -23,9 +22,9 @@
 
 (declaim (optimize (speed 0) (safety 3) (debug 3)))
 
-;;; both %draw-func and simulate-draw-func create context on each call
-;;; we need to investigate whether it is necessary only on
-;;; the dimensions change or moving the window
+;;; both %draw-func (now in gui-window-gtk) and simulate-draw-func create a
+;;; context on each call. We may want to investigate whether it is necessary
+;;; only when the dimensions change or when the window is moved.
 
 (defparameter *last-damage-rects* nil
   "Most recent normalized damage rectangles active in drawing or simulation.")
@@ -209,35 +208,12 @@ Returns T if at least one clip rectangle was applied, or NIL otherwise."
                (cairo:paint)))
       (cairo:restore))))
 
-;;; drawing callback ===========================================================
-(cffi:defcallback %draw-func :void ((area :pointer)
-                                    (cr :pointer)
-                                    (width :int)
-                                    (height :int)
-                                    (data :pointer))
-  (declare (ignore data))
-
-  ;; create context
-  (setf cairo:*context* (make-instance 'cairo:context
-                                       :pointer cr
-                                       :width width
-                                       :height height
-                                       :pixel-based-p nil))
-
-  ;; call actual drawing - on the context's gtk4 canvas surface
-  (let* ((drawing-area (gir:build-object-ptr (gir:nget gtk4:*ns* "DrawingArea") area))
-         (root-window (gtk4:widget-root drawing-area))
-         (lisp-window (and gui-app:*lisp-app*
-                           root-window
-                           (gui-app:window-get gui-app:*lisp-app* root-window)))
-         ;; When a LISP-WINDOW is present its ACTIVE-DAMAGE-RECTS slot is
-         ;; authoritative; '() means full redraw and must not fall through
-         ;; to *LAST-DAMAGE-RECTS* from a previous pass.
-         (*last-damage-rects* (if lisp-window
-                                  (uiop:symbol-call :gui-window :active-damage-rects lisp-window)
-                                  *last-damage-rects*)))
-    (when (and gui-app:*client* (gui-app:client-draw gui-app:*client*) lisp-window)
-      (funcall (gui-app:client-draw gui-app:*client*) lisp-window))))
+;;; The %DRAW-FUNC CFFI callback used to live here. It has moved to
+;;; GUI-WINDOW-GTK because it is a GTK4 draw hook: it references GTK4:*NS*,
+;;; GTK4:WIDGET-ROOT, GIR:BUILD-OBJECT-PTR and GIR:NGET, and its
+;;; CFFI:DEFCALLBACK expands to code that needs CFFI at load time. Keeping
+;;; it here forced clops-gui/core to depend on CFFI and CL-GIR, which broke
+;;; headless loading.
 
 ;;; drawing callback simulation ------------------------------------------------
 (defmacro with-damage-clip ((damage-rects) &body body)
@@ -256,11 +232,21 @@ Otherwise run BODY directly without clipping."
                (cairo:restore)))
            (progn ,@body)))))
 
+(defun %lisp-window-p (thing)
+  "Structural check for a LISP-WINDOW. Avoids a compile-time reference to
+GUI-WINDOW:LISP-WINDOW so gui-drawing does not impose a component-order
+dependency on gui-window inside clops-gui/core."
+  (and thing
+       (not (keywordp thing))
+       (not (stringp thing))
+       (uiop:symbol-call :gui-window :lisp-window-p thing)))
+
 (defun simulate-draw-func (window &optional log &key (damage-rects nil damage-rects-p))
-  (check-type window gui-window:lisp-window)
+  (unless (%lisp-window-p window)
+    (error "SIMULATE-DRAW-FUNC called with a non-LISP-WINDOW argument: ~S" window))
   (unless (and gui-app:*client* (gui-app:client-draw gui-app:*client*))
     (error "You forgot to set the draw function in the GUI client "))
-  (let* ((dims (gui-window:dimensions window))
+  (let* ((dims (uiop:symbol-call :gui-window :dimensions window))
          (width (or (car dims) 150))
          (height (or (cdr dims) 100))
          (surface (cairo:create-image-surface :argb32 width height))

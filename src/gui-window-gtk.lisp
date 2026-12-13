@@ -9,12 +9,15 @@
    #:*initial-window-height*
    #:*initial-window-width*
    #:*timeout-period*
+   #:%draw-func
    #:clipboard-set-text
    #:clipboard-read-text
    #:close-all-windows-and-quit
    #:present-about-dialog
    #:present-file-open-dialog
    #:present-file-save-dialog
+   #:redraw-canvas-real
+   #:steal-focus
    #:window-main
    #:window-main-async
    #:window-creation-from-menu
@@ -31,7 +34,89 @@
   (let ((app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*))))
     (and app (gtk4:application-active-window app))))
 
-;; =========================== clipboard =======================================
+;;; ========================== redraw on a real window =========================
+;;; Called by GUI-WINDOW:REDRAW-CANVAS via UIOP:SYMBOL-CALL when the window
+;;; has a real GIR window. All GTK4 references live here, in the gtk4 layer,
+;;; instead of in gui-window.lisp (which belongs to clops-gui/core).
+(defun redraw-canvas-real (window rects)
+  "Queue a draw of WINDOW's canvas, exposing RECTS as active damage during the
+draw pass. RECTS may be NIL, which means a full redraw."
+  (let* ((lisp-window window)
+         (gir-win (gui-window:gir-window lisp-window))
+         (canvas (or (gui-window:gir-canvas lisp-window)
+                     (and gir-win
+                          (serapeum:~> gir-win
+                                       gtk4:widget-first-child
+                                       gtk4:widget-first-child))))
+         (prev-active (gui-window:active-damage-rects lisp-window)))
+    (when canvas
+      (unwind-protect
+           (progn
+             (when rects
+               (setf (gui-window:active-damage-rects lisp-window) rects))
+             (gtk4:widget-queue-draw canvas))
+        (setf (gui-window:active-damage-rects lisp-window) prev-active)))))
+
+;;; ============================== steal focus =================================
+;;; Moved from GUI-WINDOW. Focusing a real GTK window's canvas only makes
+;;; sense in the gtk4 layer; clops-gui/core has no need for it.
+(defmethod gui-window:steal-focus ((lisp-window gui-window:lisp-window))
+  (let* ((win (gui-window:gir-window lisp-window))
+         (canvas (and win
+                      (or (gui-window:gir-canvas lisp-window)
+                          (serapeum:~> win
+                                       gtk4:widget-first-child
+                                       gtk4:widget-first-child)))))
+    (when win
+      (setf (gtk4:root-focus win) nil)
+      (if canvas
+          (progn
+            (unless (gtk4:widget-focusable-p canvas)
+              (setf (gtk4:widget-focusable-p canvas) t))
+            (gtk4:widget-grab-focus canvas))
+          (setf (gtk4:root-focus win) win)))))
+
+;;; ================================ window keys ===============================
+;;; Moved from GUI-WINDOW. The GIR method uses CFFI and GIR internals, both
+;;; gtk4-layer. The SYMBOL and LISP-WINDOW methods stay in core.
+(defmethod gui-app:window-hkey ((window gir::object-instance))
+  (cffi:pointer-address (gir::this-of window)))
+
+;;; ============================== drawing callback ============================
+;;; Moved from GUI-DRAWING. %DRAW-FUNC is a CFFI callback wired into GTK's
+;;; draw-func slot; it has no meaning outside the gtk4 layer. Moving it here
+;;; removes CFFI and GIR references from clops-gui/core.
+(cffi:defcallback %draw-func :void ((area :pointer)
+                                    (cr :pointer)
+                                    (width :int)
+                                    (height :int)
+                                    (data :pointer))
+  (declare (ignore data))
+
+  ;; create context
+  (setf cairo:*context* (make-instance 'cairo:context
+                                       :pointer cr
+                                       :width width
+                                       :height height
+                                       :pixel-based-p nil))
+
+  ;; call actual drawing - on the context's gtk4 canvas surface
+  (let* ((drawing-area (gir:build-object-ptr (gir:nget gtk4:*ns* "DrawingArea") area))
+         (root-window (gtk4:widget-root drawing-area))
+         (lisp-window (and gui-app:*lisp-app*
+                           root-window
+                           (gui-app:window-get gui-app:*lisp-app* root-window)))
+         ;; When a LISP-WINDOW is present its ACTIVE-DAMAGE-RECTS slot is
+         ;; authoritative; '() means full redraw and must not fall through
+         ;; to *LAST-DAMAGE-RECTS* from a previous pass.
+         (gui-drawing:*last-damage-rects*
+           (if lisp-window
+               (uiop:symbol-call :gui-window :active-damage-rects lisp-window)
+               gui-drawing:*last-damage-rects*)))
+    (when (and gui-app:*client* (gui-app:client-draw gui-app:*client*) lisp-window)
+      (funcall (gui-app:client-draw gui-app:*client*) lisp-window))))
+
+;;; =========================== clipboard =======================================
 (cffi:defcfun ("g_type_from_name" %g-type-from-name) :uint64
   (name :string))
 
@@ -100,7 +185,7 @@
            user-data))
         (funcall on-text nil))))
 
-;; =========================== dialogs =========================================
+;;; =========================== dialogs =========================================
 (defun selected-value (selected-file-path) (cons :selected selected-file-path))
 (defun closed-value ()                     (cons :cancelled nil))
 
@@ -196,7 +281,7 @@
           (gtk4:about-dialog-logo-icon-name dialog) (getf data :logo-icon-name))
     (values dialog)))
 
-;; =========================== closing everything ==============================
+;;; =========================== closing everything ==============================
 (defun close-all-windows-and-quit ()
   (let ((app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*))))
     (when app
@@ -204,14 +289,14 @@
             until (null aw)
             do (gtk4:window-close aw)))))
 
-;; ============================== app windows ==================================
+;;; ============================== app windows ==================================
 (defun app-windows ()
   (when (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*))
     (let ((app-windows (gtk4:application-windows (gui-app:gtk4-app gui-app:*lisp-app*))))
       (loop for pos from 0 below (glib:glist-length app-windows)
             collect (glib:glist-nth app-windows pos)))))
 
-;; ============================ key event translation ==========================
+;;; ============================ key event translation ==========================
 (defun translate-key-args (args)
   (destructuring-bind (keyval keycode keymods) args
     (list
@@ -234,7 +319,7 @@
                       unless (zerop modcode)
                         collect modname)))))
 
-;; ============================ events =========================================
+;;; ============================ events =========================================
 (defun %set-current-focus (lisp-window)
   (when gui-app:*lisp-app*
     (setf (gui-app:current-focus gui-app:*lisp-app*) lisp-window)))
@@ -394,9 +479,10 @@
                               :spacing 0)))
       (let ((canvas (gtk4:make-drawing-area)))
         (setf (gtk4:widget-vexpand-p canvas) t
-              (gtk4:drawing-area-draw-func canvas) (list (cffi:callback gui-drawing:%draw-func)
-                                                         (cffi:null-pointer)
-                                                         (cffi:null-pointer)))
+              (gtk4:drawing-area-draw-func canvas)
+              (list (cffi:callback %draw-func)
+                    (cffi:null-pointer)
+                    (cffi:null-pointer)))
         (canvas-events canvas lisp-window)
         (gtk4:widget-grab-focus canvas)
         (gtk4:box-append box canvas)

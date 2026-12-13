@@ -18,7 +18,7 @@
    #:note-full-damage
    #:pending-damage
    #:redraw-canvas
-   #:steal-focus
+   #:redraw-canvas-real
    #:window-resize))
 
 (in-package #:gui-window)
@@ -26,15 +26,21 @@
 (declaim (optimize (speed 0) (safety 3) (debug 3)))
 
 (defclass/std lisp-window ()
-  ((gir-window          :type (or gir::object-instance keyword null)
-                        :documentation "Either gir window, keyword used in test drawing, or nil")
-   (gir-menu-bar        :type (or gir::object-instance null)
-                        :documentation "Either gir menu or null")
-   (gir-canvas          :type (or gir::object-instance null)
-                        :documentation "Either gir canvas or null")
-   (dimensions          :documentation "Cons with width and height of resized window")
-   (damage-rects        :std '()
-                        :documentation "Queued normalized damage rects awaiting flush")
+  ((gir-window
+    ;; No :type here. The value is either a GIR window object (real GTK),
+    ;; a keyword used by the simulated drawing path, or NIL. Declaring the
+    ;; type as (OR GIR::OBJECT-INSTANCE KEYWORD NULL) would force CL-GIR to
+    ;; be present at class-definition time and would stop clops-gui/core
+    ;; from loading headlessly.
+    :documentation "A GIR window, a keyword used in test drawing, or NIL.")
+   (gir-menu-bar
+    :documentation "A GIR menu bar object, or NIL.")
+   (gir-canvas
+    :documentation "A GIR canvas object, or NIL.")
+   (dimensions
+    :documentation "Cons with width and height of resized window")
+   (damage-rects :std '()
+                 :documentation "Queued normalized damage rects awaiting flush")
    (active-damage-rects :std '()
                         :documentation "Normalized damage rects active during the current draw pass")))
 
@@ -91,6 +97,11 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
                (redraw-canvas window log)))
       (setf (active-damage-rects window) prev-active))))
 
+;;; The real-GTK branch of REDRAW-CANVAS used to reference GTK4: symbols
+;;; directly. That made gui-window a compile-time consumer of cl-gtk4 even
+;;; though the file lives in clops-gui/core. The GTK-specific work is now
+;;; delegated to GUI-WINDOW-GTK::REDRAW-CANVAS-REAL via UIOP:SYMBOL-CALL,
+;;; so this file has no GTK4 references and clops-gui/core loads headlessly.
 (defmethod redraw-canvas ((window lisp-window) &optional log &key damage-rects)
   (let ((rects (%call-gui-drawing :normalize-damage-rects damage-rects)))
     (etypecase (gir-window window)
@@ -101,22 +112,11 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
                            (gui-app:window-get gui-app:*lisp-app* (gir-window window)))))
          (unless sim-win
            (error "No simulated window registered for key ~S" (gir-window window)))
-         ;; Use uiop:symbol-call to avoid a compile-time circular dependency.
-         ;; Pass rects when present while keeping 2-arg compatibility.
          (if rects
              (uiop:symbol-call :gui-drawing :simulate-draw-func sim-win log :damage-rects rects)
              (uiop:symbol-call :gui-drawing :simulate-draw-func sim-win log))))
       (t
-       (let ((canvas (or (gir-canvas window)
-                         (serapeum:~> window gir-window gtk4:widget-first-child gtk4:widget-first-child)))
-             (prev-active (active-damage-rects window)))
-         (when canvas
-           (unwind-protect
-                (progn
-                  (when rects
-                    (setf (active-damage-rects window) rects))
-                  (gtk4:widget-queue-draw canvas))
-             (setf (active-damage-rects window) prev-active))))))))
+       (uiop:symbol-call :gui-window-gtk :redraw-canvas-real window rects)))))
 
 (defmethod window-resize (w h win)
   (let ((app-win (and gui-app:*lisp-app*
@@ -124,30 +124,11 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
     (when app-win
       (setf (dimensions app-win) (cons w h)))))
 
-;;; Implement the generic function from GUI-APP
-(defmethod window-hkey ((window gir::object-instance))
-  (cffi:pointer-address (gir::this-of window)))
-
+;;; Implement the abstract generic from GUI-APP for the two non-GIR cases.
+;;; The method for GIR::OBJECT-INSTANCE lives in GUI-WINDOW-GTK.
 (defmethod window-hkey ((window symbol))
   "This form is only used in simulated drawing, but not in gtk4"
   window)
 
 (defmethod window-hkey ((window lisp-window))
   (window-hkey (gir-window window)))
-
-;;; after handling menu action we need to steal focus if we do not want the menu to keep the annoying focus
-(defmethod steal-focus ((lisp-window lisp-window))
-  (let* ((win (gir-window lisp-window))
-         (canvas (and win
-                      (or (gir-canvas lisp-window)
-                          (serapeum:~> win
-                                       gtk4:widget-first-child
-                                       gtk4:widget-first-child)))))
-    (when win
-      (setf (gtk4:root-focus win) nil)
-      (if canvas
-          (progn
-            (unless (gtk4:widget-focusable-p canvas)
-              (setf (gtk4:widget-focusable-p canvas) t))
-            (gtk4:widget-grab-focus canvas))
-          (setf (gtk4:root-focus win) win)))))

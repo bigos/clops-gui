@@ -65,7 +65,12 @@
 
 (defclass/std lisp-app ()
   ((gtk4-app
-    :type (or gir::object-instance null))
+    ;; No :type here. The slot is NIL for simulated (headless) apps, or a GIR
+    ;; application object for real GTK4 apps. Declaring the type as
+    ;; (OR GIR::OBJECT-INSTANCE NULL) would force CL-GIR to be present at
+    ;; class-definition time and would stop CLops-gui/core from loading
+    ;; without the GTK4 stack. Nothing relies on the runtime type check.
+    :documentation "NIL for simulated apps, or a GIR application object for real GTK4.")
    (windows :std (make-hash-table))
    (current-motion)
    (current-focus    ; it is not reliable for the last created window
