@@ -1,6 +1,5 @@
 (defpackage #:gui-window
   (:use #:cl)
-  (:import-from :serapeum #:~>)
   (:import-from :defclass-std #:defclass/std)
   (:import-from :gui-app #:window-hkey)
   (:export

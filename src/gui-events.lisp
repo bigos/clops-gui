@@ -1,7 +1,5 @@
 (defpackage #:gui-events
   (:use #:cl)
-  (:import-from :serapeum #:~>)
-  (:import-from :defclass-std #:defclass/std)
   (:export
    #:de-focus-enter
    #:de-focus-leave

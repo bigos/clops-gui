@@ -2,7 +2,6 @@
 
 (defpackage #:gui-app
   (:use #:cl)
-  (:import-from :serapeum #:~>)
   (:import-from :defclass-std #:defclass/std)
   (:export
    #:*client*

@@ -29,7 +29,6 @@
   :pathname "src/"
   :serial t
   :components ((:file "bigos-macros")
-               (:file "gui-damage")
                (:file "gui-color")
                (:file "gui-app")
                (:file "gui-window")
@@ -55,7 +54,8 @@
   :depends-on (#:clops-gui/core
                #:alexandria
                #:cl-cairo2
-               #:defclass-std)
+               #:defclass-std
+               #:serapeum)
   :pathname "src/"
   :components ((:file "boxes")))
 
