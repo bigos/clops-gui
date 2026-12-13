@@ -79,26 +79,6 @@
                (:file "clops-gui-tests"))
   :perform (test-op (op c)
                     (uiop:symbol-call :clops-gui-tests :run-the-tests)))
-```[cite: 1, 3, 18]
-
-<FollowUp label="Want to check if any other files in src/ have unused dependencies or exports?" query="Check src/ files for unused dependencies, leftover exports, or inconsistent declarations."/>
-;;; clops-gui is split into three layers:
-;;;
-;;;   clops-gui/core   events, windows, damage tracking, colours, Cairo drawing.
-;;;                    No GTK, no GIR, no CFFI. Loads and runs (simulated
-;;;                    windows) headless.
-;;;   clops-gui/gtk4   the GTK4 backend: real windows, menus, dialogs, clipboard,
-;;;                    the CFFI draw callback, key translation. Loads only when
-;;;                    the GTK4 stack is available.
-;;;   clops-gui/boxes  the box layout/render tree, built on the core only.
-;;;
-;;; The umbrella system "clops-gui" loads all three, so existing
-;;; (ql:quickload :clops-gui) calls keep working.
-;;;
-;;; Layer rule for core: nothing under src/ that is loaded into clops-gui/core
-;;; may reference the packages CL-GTK4, CL-GDK4, CL-GIR, CL-GIO, CL-GLIB, GOBJ,
-;;; CFFI, SB-SYS, or BT. Anything that does lives in gui-window-gtk.lisp or
-;;; gui-menu.lisp.
 
 (defsystem "clops-gui"
   :version "0.1.0"
