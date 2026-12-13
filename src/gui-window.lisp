@@ -19,6 +19,7 @@
    #:pending-damage
    #:redraw-canvas
    #:redraw-canvas-real
+   #:steal-focus
    #:window-resize))
 
 (in-package #:gui-window)
@@ -47,6 +48,9 @@
 (defun lisp-window-p (thing)
   "Return T if THING is a LISP-WINDOW instance."
   (typep thing 'lisp-window))
+
+(defgeneric steal-focus (lisp-window)
+  (:documentation "Move input focus to LISP-WINDOW when supported by the backend."))
 
 ;;; ========================== window manipulation =============================
 (defun %call-gui-drawing (fn-name &rest args)
