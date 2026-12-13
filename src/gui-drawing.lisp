@@ -141,9 +141,14 @@ into (:x X :y Y :w W :h H) with numeric X, Y and positive W, H, or return NIL."
               :h (- max-y min-y))))))
 
 (defun active-damage-rects-for-window (lisp-window)
-  "Return active damage rects for LISP-WINDOW if available, else *LAST-DAMAGE-RECTS*."
-  (or (and lisp-window
-           (uiop:symbol-call :gui-window :active-damage-rects lisp-window))
+  "Return active damage rects for LISP-WINDOW when one is given, else
+*LAST-DAMAGE-RECTS*.
+
+When LISP-WINDOW is non-NIL, its ACTIVE-DAMAGE-RECTS slot is authoritative:
+an empty list means \"no active damage\" (i.e. full redraw) and must NOT fall
+through to *LAST-DAMAGE-RECTS*, which may hold rects from a previous draw."
+  (if lisp-window
+      (uiop:symbol-call :gui-window :active-damage-rects lisp-window)
       *last-damage-rects*))
 
 ;;; drawing helpers ============================================================
@@ -205,28 +210,24 @@ Returns T if at least one clip rectangle was applied, or NIL otherwise."
       (cairo:restore))))
 
 ;;; drawing callback ===========================================================
+;;; AFTER
 (cffi:defcallback %draw-func :void ((area :pointer)
                                     (cr :pointer)
                                     (width :int)
                                     (height :int)
                                     (data :pointer))
   (declare (ignore data))
-
-  ;; create context
-  (setf cairo:*context* (make-instance 'cairo:context
-                                       :pointer cr
-                                       :width width
-                                       :height height
-                                       :pixel-based-p nil))
-
-  ;; call actual drawing - on the context's gtk4 canvas surface
+  (setf cairo:*context* (make-instance 'cairo:context ...))
   (let* ((drawing-area (gir:build-object-ptr (gir:nget gtk4:*ns* "DrawingArea") area))
          (root-window (gtk4:widget-root drawing-area))
          (lisp-window (and gui-app:*lisp-app*
                            root-window
                            (gui-app:window-get gui-app:*lisp-app* root-window)))
-         (*last-damage-rects* (or (and lisp-window
-                                       (uiop:symbol-call :gui-window :active-damage-rects lisp-window))
+         ;; When a LISP-WINDOW is present its ACTIVE-DAMAGE-RECTS slot is
+         ;; authoritative; '() means full redraw and must not fall through
+         ;; to *LAST-DAMAGE-RECTS* from a previous pass.
+         (*last-damage-rects* (if lisp-window
+                                  (uiop:symbol-call :gui-window :active-damage-rects lisp-window)
                                   *last-damage-rects*)))
     (when (and gui-app:*client* (gui-app:client-draw gui-app:*client*) lisp-window)
       (funcall (gui-app:client-draw gui-app:*client*) lisp-window))))
