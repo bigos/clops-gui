@@ -234,7 +234,9 @@ Otherwise run BODY directly without clipping."
 
 (defun simulate-draw-func (window &optional log &key (damage-rects nil damage-rects-p))
   (unless (uiop:symbol-call :gui-window :lisp-window-p window)
-    (error "SIMULATE-DRAW-FUNC called with a non-LISP-WINDOW argument: ~S" window))
+    (error 'type-error
+           :datum window
+           :expected-type (uiop:find-symbol* :lisp-window :gui-window)))
   (unless (and gui-app:*client* (gui-app:client-draw gui-app:*client*))
     (error "You forgot to set the draw function in the GUI client "))
   (let* ((dims (uiop:symbol-call :gui-window :dimensions window))
