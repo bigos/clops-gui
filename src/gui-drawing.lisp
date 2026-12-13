@@ -210,14 +210,21 @@ Returns T if at least one clip rectangle was applied, or NIL otherwise."
       (cairo:restore))))
 
 ;;; drawing callback ===========================================================
-;;; AFTER
 (cffi:defcallback %draw-func :void ((area :pointer)
                                     (cr :pointer)
                                     (width :int)
                                     (height :int)
                                     (data :pointer))
   (declare (ignore data))
-  (setf cairo:*context* (make-instance 'cairo:context ...))
+
+  ;; create context
+  (setf cairo:*context* (make-instance 'cairo:context
+                                       :pointer cr
+                                       :width width
+                                       :height height
+                                       :pixel-based-p nil))
+
+  ;; call actual drawing - on the context's gtk4 canvas surface
   (let* ((drawing-area (gir:build-object-ptr (gir:nget gtk4:*ns* "DrawingArea") area))
          (root-window (gtk4:widget-root drawing-area))
          (lisp-window (and gui-app:*lisp-app*

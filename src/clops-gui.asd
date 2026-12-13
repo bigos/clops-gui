@@ -15,6 +15,7 @@
   :author "https://github.com/bigos"
   :license "PUBLIC DOMAIN"
   :description "GUI for clops in separate system (umbrella: core, gtk4 backend, boxes)"
+  :pathname "."
   :depends-on (#:clops-gui/core
                #:clops-gui/gtk4
                #:clops-gui/boxes)
