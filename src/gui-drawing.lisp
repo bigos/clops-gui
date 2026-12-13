@@ -232,17 +232,8 @@ Otherwise run BODY directly without clipping."
                (cairo:restore)))
            (progn ,@body)))))
 
-(defun %lisp-window-p (thing)
-  "Structural check for a LISP-WINDOW. Avoids a compile-time reference to
-GUI-WINDOW:LISP-WINDOW so gui-drawing does not impose a component-order
-dependency on gui-window inside clops-gui/core."
-  (and thing
-       (not (keywordp thing))
-       (not (stringp thing))
-       (uiop:symbol-call :gui-window :lisp-window-p thing)))
-
 (defun simulate-draw-func (window &optional log &key (damage-rects nil damage-rects-p))
-  (unless (%lisp-window-p window)
+  (unless (uiop:symbol-call :gui-window :lisp-window-p window)
     (error "SIMULATE-DRAW-FUNC called with a non-LISP-WINDOW argument: ~S" window))
   (unless (and gui-app:*client* (gui-app:client-draw gui-app:*client*))
     (error "You forgot to set the draw function in the GUI client "))

@@ -17,7 +17,6 @@
    #:present-file-open-dialog
    #:present-file-save-dialog
    #:redraw-canvas-real
-   #:steal-focus
    #:window-main
    #:window-main-async
    #:window-creation-from-menu

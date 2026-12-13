@@ -15,7 +15,8 @@
 ;;;
 ;;; Layer rule for core: nothing under src/ that is loaded into clops-gui/core
 ;;; may reference the packages CL-GTK4, CL-GDK4, CL-GIR, CL-GIO, CL-GLIB, GOBJ,
-;;; CFFI, SB-SYS, or BT. Anything that does lives in gui-window-gtk.lisp.
+;;; CFFI, SB-SYS, or BT. Anything that does lives in gui-window-gtk.lisp or
+;;; gui-menu.lisp.
 
 (defsystem "clops-gui"
   :version "0.1.0"

@@ -14,6 +14,7 @@
    #:gir-canvas
    #:has-pending-damage-p
    #:lisp-window
+   #:lisp-window-p
    #:note-damage
    #:note-full-damage
    #:pending-damage
@@ -43,6 +44,10 @@
                  :documentation "Queued normalized damage rects awaiting flush")
    (active-damage-rects :std '()
                         :documentation "Normalized damage rects active during the current draw pass")))
+
+(defun lisp-window-p (thing)
+  "Return T if THING is a LISP-WINDOW instance."
+  (typep thing 'lisp-window))
 
 ;;; ========================== window manipulation =============================
 (defun %call-gui-drawing (fn-name &rest args)
@@ -97,10 +102,9 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
                (redraw-canvas window log)))
       (setf (active-damage-rects window) prev-active))))
 
-;;; The real-GTK branch of REDRAW-CANVAS used to reference GTK4: symbols
-;;; directly. That made gui-window a compile-time consumer of cl-gtk4 even
-;;; though the file lives in clops-gui/core. The GTK-specific work is now
-;;; delegated to GUI-WINDOW-GTK::REDRAW-CANVAS-REAL via UIOP:SYMBOL-CALL,
+;;; The real-GTK branch of REDRAW-CANVAS delegates to
+;;; GUI-WINDOW-GTK:REDRAW-CANVAS-REAL via UIOP:SYMBOL-CALL. The GTK-specific
+;;; work (looking up the canvas, calling GTK4:WIDGET-QUEUE-DRAW) lives there,
 ;;; so this file has no GTK4 references and clops-gui/core loads headlessly.
 (defmethod redraw-canvas ((window lisp-window) &optional log &key damage-rects)
   (let ((rects (%call-gui-drawing :normalize-damage-rects damage-rects)))
@@ -124,7 +128,7 @@ during REDRAW-CANVAS, and restore previous active rects afterward."
     (when app-win
       (setf (dimensions app-win) (cons w h)))))
 
-;;; Implement the abstract generic from GUI-APP for the two non-GIR cases.
+;;; Implement the abstract generic from GUI-APP for the non-GIR cases.
 ;;; The method for GIR::OBJECT-INSTANCE lives in GUI-WINDOW-GTK.
 (defmethod window-hkey ((window symbol))
   "This form is only used in simulated drawing, but not in gtk4"
