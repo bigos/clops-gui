@@ -178,24 +178,6 @@ Returns T if at least one clip rectangle was applied, or NIL otherwise."
       (cairo:clip)
       t)))
 
-(defmacro with-damage-clip ((damage-rects) &body body)
-  "If DAMAGE-RECTS contains valid rectangles and CAIRO:*CONTEXT* is active,
-save Cairo state, clip to the union of DAMAGE-RECTS, run BODY, and restore state.
-Otherwise run BODY directly without clipping."
-  (let ((rects-sym (gensym "DAMAGE-RECTS"))
-        (clipped-sym (gensym "CLIPPED-P")))
-    `(let* ((,rects-sym ,damage-rects)
-            (,clipped-sym (and ,rects-sym cairo:*context*)))
-       (if ,clipped-sym
-           (progn
-             (cairo:save)
-             (unwind-protect
-                  (progn
-                    (when (%apply-damage-rects-clip ,rects-sym)
-                      ,@body))
-               (cairo:restore)))
-           (progn ,@body)))))
-
 (defun draw-surface (surface x y &key width height alpha)
   "Draw SURFACE at (X, Y) in the current Cairo context.
   Optionally scales to WIDTH and HEIGHT, and applies ALPHA in [0.0, 1.0]."
