@@ -1183,7 +1183,7 @@ coordinates computed. Returns (values column c1 c2)."
 
 (test note-pending-clear-and-flush-damage-hooks
   "NOTE-DAMAGE queues valid rects, PENDING-DAMAGE copies them, CLEAR-DAMAGE resets,
-and FLUSH-DAMAGE consumes and dispatches them to REDRAW-CANVAS."
+  and FLUSH-DAMAGE consumes and dispatches them to REDRAW-CANVAS."
   (with-fresh-app
     (let* ((win (make-instance 'gui-window:lisp-window))
            (draw-log '())
@@ -1224,7 +1224,7 @@ and FLUSH-DAMAGE consumes and dispatches them to REDRAW-CANVAS."
 
 (test with-damage-clip-restricts-drawing-to-valid-rects
   "WITH-DAMAGE-CLIP clips Cairo output to valid damage rects on an active context
-and runs BODY untouched when no context or no valid rects are present."
+  and runs BODY untouched when no context or no valid rects are present."
   ;; Outside any Cairo context, BODY still executes cleanly
   (let ((ran-outside nil))
     (gui-drawing:with-damage-clip ('((:x 0 :y 0 :w 50 :h 50)))
@@ -1256,7 +1256,7 @@ and runs BODY untouched when no context or no valid rects are present."
 
 (test damage-rect-helpers-exact-behavior
   "Verify normalize-damage-rect, normalize-damage-rects, expand-damage-rect,
-clamp-damage-rect, bounding-damage-rect, and active-damage-rects-for-window."
+  clamp-damage-rect, bounding-damage-rect, and active-damage-rects-for-window."
   (let ((r1 '(:x 10 :y 20 :w 30 :h 40))
         (r2 '(:x 25 :y 35 :w 20 :h 15)))
     ;; normalize-damage-rect
@@ -1316,6 +1316,47 @@ clamp-damage-rect, bounding-damage-rect, and active-damage-rects-for-window."
                  (gui-drawing:active-damage-rects-for-window win)))
       (is (equal '((:x 9 :y 9 :w 9 :h 9))
                  (gui-drawing:active-damage-rects-for-window nil))))))
+
+;;; ========================= gui-drawing damage lookup =======================
+;;; Regression tests for the bug where ACTIVE-DAMAGE-RECTS-FOR-WINDOW used OR
+;;; and so treated a window's empty ACTIVE-DAMAGE-RECTS ('() = full redraw) as
+;;; "no value" and fell through to a stale *LAST-DAMAGE-RECTS* from a previous
+;;; draw pass. Both callers (%DRAW-FUNC in the GTK path, SIMULATE-DRAW-FUNC in
+;;; the headless path) had the same OR in their *LAST-DAMAGE-RECTS* bindings.
+
+(test active-damage-rects-for-window-prefers-window-slot-even-when-empty
+  "An empty ACTIVE-DAMAGE-RECTS on a window means full redraw, not stale fallback."
+  (let ((win (make-instance 'gui-window:lisp-window))
+        (gui-drawing:*last-damage-rects* '((:x 1 :y 2 :w 3 :h 4))))
+    ;; Window with no active damage: must return '(), NOT the stale rects.
+    (is (null (gui-drawing:active-damage-rects-for-window win)))
+    ;; Window with explicit active damage: that value, not the stale rects.
+    (setf (gui-window:active-damage-rects win) '((:x 7 :y 8 :w 9 :h 10)))
+    (is (equal '((:x 7 :y 8 :w 9 :h 10))
+               (gui-drawing:active-damage-rects-for-window win)))
+    ;; No window: fall back to *LAST-DAMAGE-RECTS*.
+    (is (equal '((:x 1 :y 2 :w 3 :h 4))
+               (gui-drawing:active-damage-rects-for-window nil)))))
+
+(test simulate-draw-func-full-redraw-ignores-stale-last-damage-rects
+  "Simulating a draw on a window with no active damage passes NIL rects to the client,
+even when *LAST-DAMAGE-RECTS* is bound to stale rects from a previous pass."
+  (with-fresh-app
+    (let* ((win (make-instance 'gui-window:lisp-window))
+           (seen :not-called)
+           (gui-app:*client*
+             (make-instance 'gui-app:client
+                            :draw (lambda (w)
+                                    (declare (ignore w))
+                                    (setf seen gui-drawing:*last-damage-rects*))))
+           (gui-drawing:*last-damage-rects* '((:x 9 :y 9 :w 9 :h 9))))
+      (gui-window-gtk:window-creation-from-simulation :stale-win win)
+      (gui-window:window-resize 100 100 win)
+      ;; No active damage on WIN, but a stale *LAST-DAMAGE-RECTS* is bound.
+      ;; The draw must see NIL (full redraw), not the stale rects. With the
+      ;; old OR-based code SEEN would be '((:x 9 :y 9 :w 9 :h 9)).
+      (gui-drawing:simulate-draw-func win)
+      (is (null seen)))))
 
 ;;; ========================== file dialog =====================================
 (test file-dialog-nil-file-triggers-cancel
