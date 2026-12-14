@@ -58,22 +58,23 @@ draw pass. RECTS may be NIL, which means a full redraw."
 
 ;;; ============================== steal focus =================================
 ;;; Moved from GUI-WINDOW. Focusing a real GTK window's canvas only makes
-;;; sense in the gtk4 layer; clops-gui/core has no need for it.
+;;; sense in the gtk4 layer; clops-gui/core has no need for it. Only real GIR
+;;; windows are touched: a keyword GIR-WINDOW (simulated testing) or NIL is
+;;; a no-op, so callers do not have to guard against the testing environment.
 (defmethod gui-window:steal-focus ((lisp-window gui-window:lisp-window))
-  (let* ((win (gui-window:gir-window lisp-window))
-         (canvas (and win
-                      (or (gui-window:gir-canvas lisp-window)
-                          (serapeum:~> win
-                                       gtk4:widget-first-child
-                                       gtk4:widget-first-child)))))
-    (when win
-      (setf (gtk4:root-focus win) nil)
-      (if canvas
-          (progn
-            (unless (gtk4:widget-focusable-p canvas)
-              (setf (gtk4:widget-focusable-p canvas) t))
-            (gtk4:widget-grab-focus canvas))
-          (setf (gtk4:root-focus win) win)))))
+  (let ((win (gui-window:gir-window lisp-window)))
+    (when (and win (not (keywordp win)) (not (null win)))
+      (let ((canvas (or (gui-window:gir-canvas lisp-window)
+                        (serapeum:~> win
+                                     gtk4:widget-first-child
+                                     gtk4:widget-first-child))))
+        (setf (gtk4:root-focus win) nil)
+        (if canvas
+            (progn
+              (unless (gtk4:widget-focusable-p canvas)
+                (setf (gtk4:widget-focusable-p canvas) t))
+              (gtk4:widget-grab-focus canvas))
+            (setf (gtk4:root-focus win) win))))))
 
 ;;; ================================ window keys ===============================
 ;;; Moved from GUI-WINDOW. The GIR method uses CFFI and GIR internals, both
