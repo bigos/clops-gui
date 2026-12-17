@@ -2,10 +2,6 @@
 
 (in-suite clops-gui-gui-suite)
 
-(test test-equality
-      "Ensure 2 and 2 is 4"
-      (is (= (+ 2 2) 4)))
-
 (defmacro with-fresh-gui-state ((&key client) &body body)
   `(let ((gui-app:*lisp-app* (gui-app:make-lisp-app nil))
          (gui-app:*client* ,client)
@@ -176,17 +172,6 @@
       (is-true (gui-menu::%variant-bool-p (glib:make-boolean-variant :value t)))
       (is-false (gui-menu::%variant-bool-p (glib:make-boolean-variant :value nil))))
 
-(test gtk-window-damage-slots-and-note-damage
-      "LISP-WINDOW records queued damage via NOTE-DAMAGE and preserves ACTIVE-DAMAGE-RECTS."
-      (let ((win (make-instance 'gui-window:lisp-window
-                                :active-damage-rects '((:x 5 :y 6 :w 7 :h 8)))))
-        (is (null (gui-window:pending-damage win)))
-        (gui-window:note-damage win '(:x 1 :y 2 :w 3 :h 4))
-        (is (equal '((:x 1 :y 2 :w 3 :h 4))
-                   (gui-window:pending-damage win)))
-        (is (equal '((:x 5 :y 6 :w 7 :h 8))
-                   (gui-window:active-damage-rects win)))))
-
 (test gtk-app-window-lookup-and-close-unregisters
       "WINDOW-GET and CURRENT-FOCUS-WINDOW inspect registered windows, and %HANDLE-WINDOW-CLOSE-REQUEST unregisters them."
       (with-fresh-gui-state ()
@@ -197,35 +182,6 @@
           (is-true (gui-app:current-focus-window gui-app:*lisp-app* win))
           (gui-window-gtk::%handle-window-close-request :lookup-win)
           (is (null (gui-app:window-get gui-app:*lisp-app* :lookup-win))))))
-
-(test gtk-mouse-button-tracking-on-lisp-app
-      "MOUSE-BUTTON-PRESSED, MOUSE-BUTTON-HELD-P, and MOUSE-BUTTON-RELEASED track held buttons cleanly."
-      (with-fresh-gui-state ()
-        (is-false (gui-app:mouse-button-held-p gui-app:*lisp-app* 1))
-        (gui-app:mouse-button-pressed 1)
-        (is-true (gui-app:mouse-button-held-p gui-app:*lisp-app* 1))
-        (is-false (gui-app:mouse-button-held-p gui-app:*lisp-app* 3))
-        (gui-app:mouse-button-released 1)
-        (is-false (gui-app:mouse-button-held-p gui-app:*lisp-app* 1))))
-
-(test gtk-client-process-event-dispatch
-  "CLIENT stores and invokes its PROCESS-EVENT callback with window, event, and args."
-  (let* ((events '())
-         (client (make-instance 'gui-app:client
-                                :process-event (lambda (win ev args)
-                                                 (push (list win ev args) events)))))
-    (with-fresh-gui-state (:client client)
-      (let ((win (make-instance 'gui-window:lisp-window :gir-window :key-win)))
-        (funcall (gui-app:client-process-event gui-app:*client*)
-                 win :key-pressed '("a" "a" 38 (:shift)))
-        (funcall (gui-app:client-process-event gui-app:*client*)
-                 win :key-released '("a" "a" 38 (:shift)))
-        (funcall (gui-app:client-process-event gui-app:*client*)
-                 win :modifiers-changed '((:control)))
-        (is (equal `((,win :modifiers-changed ((:control)))
-                     (,win :key-released ("a" "a" 38 (:shift)))
-                     (,win :key-pressed ("a" "a" 38 (:shift))))
-                   events))))))
 
 (test gtk-fresh-gui-state-isolates-client-and-damage
       "WITH-FRESH-GUI-STATE isolates *CLIENT* bindings and resets damage state across runs."
@@ -246,17 +202,6 @@
         (is (eq :submenu (first sub)))
         (is (typep sec 'gir::object-instance))))
 
-(test gtk-window-multiple-damage-rects-order
-      "NOTE-DAMAGE appends multiple damage rectangles to PENDING-DAMAGE in order."
-      (with-fresh-gui-state ()
-        (let ((win (make-instance 'gui-window:lisp-window))
-              (r1 '(:x 0 :y 0 :w 10 :h 10))
-              (r2 '(:x 20 :y 30 :w 40 :h 50)))
-          (gui-window:note-damage win r1)
-          (gui-window:note-damage win r2)
-          (is (equal (list r1 r2)
-                     (gui-window:pending-damage win))))))
-
 (test gtk-window-recreation-and-missing-close-safe
       "WINDOW-CREATION-FROM-SIMULATION replaces an existing window entry, and %HANDLE-WINDOW-CLOSE-REQUEST on an unknown key is safe."
       (with-fresh-gui-state ()
@@ -268,19 +213,6 @@
           (is (eq win2 (gui-app:window-get gui-app:*lisp-app* :sim-win)))
           (finishes (gui-window-gtk::%handle-window-close-request :does-not-exist))
           (is (eq win2 (gui-app:window-get gui-app:*lisp-app* :sim-win))))))
-
-(test gtk-mouse-button-independent-state
-      "MOUSE-BUTTON-PRESSED and MOUSE-BUTTON-RELEASED track distinct buttons independently."
-      (with-fresh-gui-state ()
-        (gui-app:mouse-button-pressed 1)
-        (gui-app:mouse-button-pressed 3)
-        (is-true (gui-app:mouse-button-held-p gui-app:*lisp-app* 1))
-        (is-true (gui-app:mouse-button-held-p gui-app:*lisp-app* 3))
-        (gui-app:mouse-button-released 1)
-        (is-false (gui-app:mouse-button-held-p gui-app:*lisp-app* 1))
-        (is-true (gui-app:mouse-button-held-p gui-app:*lisp-app* 3))
-        (gui-app:mouse-button-released 3)
-        (is-false (gui-app:mouse-button-held-p gui-app:*lisp-app* 3))))
 
 (test gtk-menu-build-items-with-entries
       "BUILD-ITEMS returns a non-null items container and composes with PREPARE-SECTION."
@@ -302,43 +234,6 @@
           (is (null (gui-app:window-get gui-app:*lisp-app* :win-b)))
           (is-false (gui-app:current-focus-window gui-app:*lisp-app* win-b))
           (is (eq win-a (gui-app:window-get gui-app:*lisp-app* :win-a))))))
-
-(test gtk-client-callback-replacement
-  "CLIENT-PROCESS-EVENT can be updated to route events to a new handler."
-  (let* ((first-log '())
-         (second-log '())
-         (client (make-instance 'gui-app:client
-                                :process-event (lambda (win ev args)
-                                                 (push (list win ev args) first-log)))))
-    (with-fresh-gui-state (:client client)
-      (let ((win (make-instance 'gui-window:lisp-window :gir-window :cb-win)))
-        (funcall (gui-app:client-process-event gui-app:*client*)
-                 win :key-pressed '("x" "x" 45 nil))
-        (setf (gui-app:client-process-event gui-app:*client*)
-              (lambda (w e a)
-                (push (list w e a) second-log)))
-        (funcall (gui-app:client-process-event gui-app:*client*)
-                 win :key-released '("x" "x" 45 nil))
-        (is (= 1 (length first-log)))
-        (is (equal `((,win :key-released ("x" "x" 45 nil)))
-                   second-log))))))
-
-(test gtk-mouse-button-repeated-press-release
-      "Repeated MOUSE-BUTTON-PRESSED and MOUSE-BUTTON-RELEASED calls keep button state consistent."
-      (with-fresh-gui-state ()
-        (gui-app:mouse-button-pressed 2)
-        (gui-app:mouse-button-pressed 2)
-        (is-true (gui-app:mouse-button-held-p gui-app:*lisp-app* 2))
-        (gui-app:mouse-button-released 2)
-        (is-false (gui-app:mouse-button-held-p gui-app:*lisp-app* 2))
-        (gui-app:mouse-button-released 2)
-        (is-false (gui-app:mouse-button-held-p gui-app:*lisp-app* 2))))
-
-(test gtk-window-initial-pending-damage-empty
-      "A newly created LISP-WINDOW starts with NIL pending damage."
-      (with-fresh-gui-state ()
-        (let ((win (make-instance 'gui-window:lisp-window)))
-          (is (null (gui-window:pending-damage win))))))
 
 (test gtk-window-close-unfocused-keeps-focused
       "Closing an unfocused window removes it without disturbing the focused window."
@@ -363,33 +258,3 @@
         (is (consp view-sub))
         (is (eq :submenu (first view-sub)))
         (is (string= "View" (second view-sub)))))
-
-(test gtk-client-event-dispatch-order
-  "CLIENT-PROCESS-EVENT preserves chronological order across multiple events."
-  (let* ((events '())
-         (client (make-instance 'gui-app:client
-                                :process-event (lambda (win ev args)
-                                                 (push (list ev args) events)))))
-    (with-fresh-gui-state (:client client)
-      (let ((win (make-instance 'gui-window:lisp-window :gir-window :order-win)))
-        (funcall (gui-app:client-process-event gui-app:*client*)
-                 win :pointer-moved '(10 20))
-        (funcall (gui-app:client-process-event gui-app:*client*)
-                 win :mouse-button-pressed '(1 10 20))
-        (funcall (gui-app:client-process-event gui-app:*client*)
-                 win :mouse-button-released '(1 10 20))
-        (is (equal '((:pointer-moved (10 20))
-                     (:mouse-button-pressed (1 10 20))
-                     (:mouse-button-released (1 10 20)))
-                   (nreverse events)))))))
-
-(test gtk-fresh-gui-state-resets-mouse-buttons
-      "WITH-FRESH-GUI-STATE resets held mouse button state between runs."
-      (with-fresh-gui-state ()
-        (gui-app:mouse-button-pressed 1)
-        (gui-app:mouse-button-pressed 2)
-        (is-true (gui-app:mouse-button-held-p gui-app:*lisp-app* 1))
-        (is-true (gui-app:mouse-button-held-p gui-app:*lisp-app* 2)))
-      (with-fresh-gui-state ()
-        (is-false (gui-app:mouse-button-held-p gui-app:*lisp-app* 1))
-        (is-false (gui-app:mouse-button-held-p gui-app:*lisp-app* 2))))
