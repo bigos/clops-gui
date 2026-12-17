@@ -76,6 +76,7 @@
   :pathname "tests/"
   :serial t
   :components ((:file "package")
-               (:file "clops-gui-tests"))
+               (:file "headless-tests")
+               (:file "gui-tests"))
   :perform (test-op (op c)
                     (uiop:symbol-call :clops-gui-tests :run-the-tests)))
