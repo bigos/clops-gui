@@ -33,6 +33,13 @@
   (let ((app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*))))
     (and app (gtk4:application-active-window app))))
 
+;;; ============================ mouse cursor ==================================
+(defun set-cursor-by-name (lisp-window name)
+  "Apply NAME to LISP-WINDOW's GTK canvas, if one exists."
+  (let ((canvas (gui-window:gir-canvas lisp-window)))
+    (when canvas
+      (gtk4:widget-set-cursor-from-name canvas name))))
+
 ;;; ========================== redraw on a real window =========================
 ;;; Called by GUI-WINDOW:REDRAW-CANVAS via UIOP:SYMBOL-CALL when the window
 ;;; has a real GIR window. All GTK4 references live here, in the gtk4 layer,
