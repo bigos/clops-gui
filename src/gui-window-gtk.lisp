@@ -35,10 +35,9 @@
 
 ;;; ============================ mouse cursor ==================================
 (defun set-cursor-by-name (lisp-window name)
-  "Apply NAME to LISP-WINDOW's GTK canvas, if one exists."
   (let ((canvas (gui-window:gir-canvas lisp-window)))
     (when canvas
-      (gtk4:widget-set-cursor-from-name canvas name))))
+      (gir:invoke (canvas 'set-cursor-from-name) name))))
 
 ;;; ========================== redraw on a real window =========================
 ;;; Called by GUI-WINDOW:REDRAW-CANVAS via UIOP:SYMBOL-CALL when the window
