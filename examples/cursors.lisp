@@ -92,7 +92,7 @@
     (current-cursor-name)))
 
 (defun apply-cursor-to-window (lisp-window)
-  (gui-window-gtk:set-cursor-by-name    ; call the clops-gui backend instead of overengineered cffi
+  (gui-window-gtk:set-cursor-by-name    ; call the clops-gui back-end instead of over-engineered cffi
    lisp-window
    (current-cursor-name)))
 
