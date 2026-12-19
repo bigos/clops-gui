@@ -18,7 +18,7 @@
   :in clops-gui-suite)
 
 (def-suite clops-gui-gui-suite
-  :description "GTK4/GIO/GIR and example simulation tests for clops-gui."
+  :description "GTK4/GIO/GIR simulation and state tests for clops-gui."
   :in clops-gui-suite)
 
 (defun run-the-tests ()

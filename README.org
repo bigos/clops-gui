@@ -46,7 +46,7 @@ You need SBCL, Quicklisp, and Ultralisp. Install the GTK4 development headers
 on Debian/Ubuntu:
 
 #+begin_example
-sudo apt install libgtk-4-dev
+sudo apt install libgtk-4-dev xvfb
 #+end_example
 
 ** Coding conventions
