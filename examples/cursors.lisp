@@ -5,6 +5,12 @@
 ;; (ql:quickload :clops-gui)
 ;; (load "~/Programming/Lisp/clops-gui/examples/cursors.lisp")
 ;; (cursors:main)
+;;; or crazy debugging ------------------
+;; (cursors:init)
+;; (gui-window-gtk:window-main-async
+;;  (make-instance 'boxes:boxes-window
+;;                 :width gui-window-gtk:*initial-window-width*
+;;                 :height gui-window-gtk:*initial-window-height*))
 
 (defpackage #:cursors
   (:use #:cl)
@@ -86,78 +92,103 @@
     (setf *cursor-index* (mod (1- *cursor-index*) len))
     (current-cursor-name)))
 
-;;; === GDK4 cursor binding ====================================================
+;;; === GDK4 / GTK4 cursor bindings ============================================
 (cffi:define-foreign-library libgdk4
   (:unix (:or "libgdk-4.so.0" "libgdk-4.so"))
   (t (:default "libgdk-4")))
 
+(cffi:define-foreign-library libgtk4
+  (:unix (:or "libgtk-4.so.0" "libgtk-4.so"))
+  (t (:default "libgtk-4")))
+
 (defun %ensure-gdk4-loaded ()
   (unless (cffi:foreign-library-loaded-p 'libgdk4)
-    (ignore-errors (cffi:load-foreign-library 'libgdk4))))
+    (ignore-errors (cffi:load-foreign-library 'libgdk4)))
+  (unless (cffi:foreign-library-loaded-p 'libgtk4)
+    (ignore-errors (cffi:load-foreign-library 'libgtk4))))
 
-(cffi:defcfun ("gdk_cursor_new_from_name" %gdk-cursor-new-from-name) :pointer
-  (name :string)
-  (fallback :pointer))
+(defun %foreign-symbol-exists-p (name)
+  (not (null (cffi:foreign-symbol-pointer name))))
 
-(defun %make-cursor-from-name (name)
+(defun %gdk-cursor-new-from-name-ptr (name)
   (%ensure-gdk4-loaded)
-  (let ((gir-pkg (find-package :gir))
-        (gdk-pkg (find-package :gdk)))
-    (cond
-      ((and gir-pkg gdk-pkg
-            (let* ((ns-sym (find-symbol "*NS*" gdk-pkg))
-                   (ns (and ns-sym (boundp ns-sym) (symbol-value ns-sym)))
-                   (nget-fn (find-symbol "NGET" gir-pkg))
-                   (ctor-fn (find-symbol "CURSOR-NEW-FROM-NAME" gdk-pkg)))
-              (cond
-                ((and ctor-fn (fboundp ctor-fn))
-                 (funcall ctor-fn name nil))
-                ((and ns nget-fn (fboundp nget-fn))
-                 (let ((cursor-type (ignore-errors (funcall nget-fn ns "Cursor"))))
-                   (when cursor-type
-                     (let ((new-fn (find-symbol "NEW-FROM-NAME" gir-pkg)))
-                       (when (and new-fn (fboundp new-fn))
-                         (ignore-errors (funcall new-fn cursor-type name nil)))))))))))
-      (t
-       (handler-case
-           (%gdk-cursor-new-from-name name (cffi:null-pointer))
-         (error ()
-           (cffi:null-pointer)))))))
+  (if (%foreign-symbol-exists-p "gdk_cursor_new_from_name")
+      (handler-case
+          (cffi:foreign-funcall "gdk_cursor_new_from_name"
+                                :string name
+                                :pointer (cffi:null-pointer)
+                                :pointer)
+        (error () (cffi:null-pointer)))
+      (cffi:null-pointer)))
 
-(defun %target-widget (lisp-window)
-  (or (gui-window:gir-canvas lisp-window)
-      (let ((win (gui-window:gir-window lisp-window)))
-        (and win (not (keywordp win)) win))))
+(defun %gtk-widget-set-cursor-ptr (widget-ptr cursor-ptr)
+  (when (and widget-ptr cursor-ptr
+             (not (cffi:null-pointer-p widget-ptr))
+             (not (cffi:null-pointer-p cursor-ptr))
+             (%foreign-symbol-exists-p "gtk_widget_set_cursor"))
+    (cffi:foreign-funcall "gtk_widget_set_cursor"
+                          :pointer widget-ptr
+                          :pointer cursor-ptr
+                          :void)
+    t))
+
+(defun %gtk-widget-set-cursor-from-name-ptr (widget-ptr name)
+  (when (and widget-ptr
+             (not (cffi:null-pointer-p widget-ptr))
+             (%foreign-symbol-exists-p "gtk_widget_set_cursor_from_name"))
+    (cffi:foreign-funcall "gtk_widget_set_cursor_from_name"
+                          :pointer widget-ptr
+                          :string name
+                          :void)
+    t))
+
+(defun %widget-pointer (widget)
+  (cond
+    ((null widget) nil)
+    ((cffi:pointerp widget) widget)
+    ((and (find-package :gir)
+          (let ((obj-cls (find-symbol "OBJECT-INSTANCE" :gir))
+                (this-fn (find-symbol "THIS-OF" :gir)))
+            (and obj-cls this-fn (fboundp this-fn)
+                 (typep widget obj-cls)
+                 (funcall this-fn widget)))))
+    (t nil)))
+
+(defun %target-widgets (lisp-window)
+  "Return deduplicated GTK widgets for LISP-WINDOW (canvas first, then window)."
+  (let* ((canvas (gui-window:gir-canvas lisp-window))
+         (win (gui-window:gir-window lisp-window))
+         (valid-win (and win (not (keywordp win)) win)))
+    (remove-duplicates (remove nil (list canvas valid-win)) :test #'eq)))
 
 (defun apply-cursor-to-window (lisp-window)
   "Create a GdkCursor via gdk_cursor_new_from_name and apply it when a real
 GTK4/GIR widget is attached. Safe in headless simulation."
   (let* ((name (current-cursor-name))
-         (widget (%target-widget lisp-window)))
-    (when (and widget
-               (not (keywordp widget))
-               (find-package :gtk4))
-      (let ((cursor (%make-cursor-from-name name)))
-        (setf *last-gtk-cursor* cursor)
-        (let ((set-name-fn (find-symbol "WIDGET-SET-CURSOR-FROM-NAME" :gtk4))
-              (set-cursor-fn (find-symbol "WIDGET-SET-CURSOR" :gtk4)))
-          (cond
-            ((and set-cursor-fn (fboundp set-cursor-fn)
-                  (typep cursor 'gir::object-instance))
-             (funcall set-cursor-fn widget cursor))
-            ((and set-cursor-fn (fboundp set-cursor-fn)
-                  (cffi:pointerp cursor)
-                  (not (cffi:null-pointer-p cursor))
-                  (find-package :gobj)
-                  (find-package :gdk))
-             (let ((ptr-obj-fn (find-symbol "POINTER-OBJECT" :gobj))
-                   (cursor-cls (find-symbol "CURSOR" :gdk)))
-               (when (and ptr-obj-fn cursor-cls (fboundp ptr-obj-fn))
-                 (funcall set-cursor-fn
-                          widget
-                          (funcall ptr-obj-fn cursor cursor-cls)))))
-            ((and set-name-fn (fboundp set-name-fn))
-             (funcall set-name-fn widget name))))))))
+         (widgets (%target-widgets lisp-window)))
+    (when (and widgets (find-package :gtk4))
+      (let ((cursor-ptr (%gdk-cursor-new-from-name-ptr name)))
+        (setf *last-gtk-cursor* cursor-ptr)
+        (dolist (w widgets)
+          (let ((ptr (%widget-pointer w)))
+            (unless (or (%gtk-widget-set-cursor-ptr ptr cursor-ptr)
+                        (%gtk-widget-set-cursor-from-name-ptr ptr name))
+              (let ((set-name-fn (find-symbol "WIDGET-SET-CURSOR-FROM-NAME" :gtk4))
+                    (set-cursor-fn (find-symbol "WIDGET-SET-CURSOR" :gtk4)))
+                (cond
+                  ((and set-cursor-fn (fboundp set-cursor-fn)
+                        cursor-ptr
+                        (not (cffi:null-pointer-p cursor-ptr))
+                        (find-package :gobj)
+                        (find-package :gdk))
+                   (let ((ptr-obj-fn (find-symbol "POINTER-OBJECT" :gobj))
+                         (cursor-cls (find-symbol "CURSOR" :gdk)))
+                     (when (and ptr-obj-fn cursor-cls (fboundp ptr-obj-fn))
+                       (funcall set-cursor-fn
+                                w
+                                (funcall ptr-obj-fn cursor-ptr cursor-cls)))))
+                  ((and set-name-fn (fboundp set-name-fn))
+                   (funcall set-name-fn w name)))))))))))
 
 ;;; === buttons & drawing ======================================================
 (defparameter *btn-prev* '(:x 110 :y 195 :w 120 :h 42 :label "Previous"))
