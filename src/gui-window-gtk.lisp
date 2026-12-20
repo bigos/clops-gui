@@ -492,7 +492,6 @@ draw pass. RECTS may be NIL, which means a full redraw."
                     (cffi:null-pointer)
                     (cffi:null-pointer)))
         (canvas-events canvas lisp-window)
-        (gtk4:widget-grab-focus canvas)
         (gtk4:box-append box canvas)
         (setf (gui-window:gir-canvas lisp-window) canvas))
       (setf (gtk4:window-child window) box))
