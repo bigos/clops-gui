@@ -35,6 +35,7 @@
 (defparameter *status-height* 30)
 (defparameter *padding-x* 10)
 (defparameter *padding-y* 8)
+(defparameter *scrollbar-width* 10)
 
 ;;; === data model =============================================================
 (defclass viewer-row ()
@@ -70,7 +71,7 @@
         uri-or-path)))
 
 (defun %compute-wrap-cols (canvas-width char-width)
-  (let ((usable (max 20 (- (or canvas-width 640) (* 2 *padding-x*)))))
+  (let ((usable (max 20 (- (or canvas-width 640) (* 2 *padding-x*) *scrollbar-width*))))
     (max 1 (floor usable (max 1 char-width)))))
 
 (defun %compute-visible-rows (canvas-height line-height)
@@ -115,16 +116,18 @@ included in its final visual row's END."
         e)))
 
 (defun %find-row-index-for-pos (rows pos)
+  "Binary search ROWS for the row index containing offset POS."
   (let ((count (length rows)))
-    (cond
-      ((zerop count) 0)
-      (t
-       (loop for i from 0 below count
-             for r = (aref rows i)
-             for next-r = (when (< (1+ i) count) (aref rows (1+ i)))
-             when (or (null next-r) (< pos (row-home next-r)))
-               return i
-             finally (return (1- count)))))))
+    (if (zerop count)
+        0
+        (loop with low = 0
+              with high = (1- count)
+              while (< low high)
+              for mid = (ash (+ low high 1) -1)
+              do (if (<= (row-home (aref rows mid)) pos)
+                     (setf low mid)
+                     (setf high (1- mid)))
+              finally (return low)))))
 
 (defun rebuild-layout (model &optional canvas-width canvas-height)
   (when model
@@ -232,6 +235,14 @@ included in its final visual row's END."
       (setf (viewer-cursor-pos model) clamped)
       (%ensure-cursor-visible model))))
 
+(defun scroll-lines (model delta)
+  (when (and model (viewer-text model) (viewer-rows model))
+    (let* ((total (length (viewer-rows model)))
+           (vis (max 1 (viewer-visible-rows model)))
+           (max-first (max 0 (- total vis))))
+      (setf (viewer-first-row model)
+            (max 0 (min max-first (+ (viewer-first-row model) delta)))))))
+
 (defun move-cursor-left (model &key extend-selection)
   (when (and model (viewer-text model))
     (%set-cursor-pos model (1- (viewer-cursor-pos model))
@@ -242,36 +253,23 @@ included in its final visual row's END."
     (%set-cursor-pos model (1+ (viewer-cursor-pos model))
                      :extend-selection extend-selection)))
 
-(defun move-cursor-up (model &key extend-selection)
+(defun move-cursor-vertical (model delta-rows &key extend-selection (scroll-viewport nil))
+  "Move cursor by DELTA-ROWS visual rows while preserving column."
   (when (and model (viewer-text model) (viewer-rows model))
     (let* ((text (viewer-text model))
            (rows (viewer-rows model))
+           (total (length rows))
            (pos (viewer-cursor-pos model))
            (r-idx (%find-row-index-for-pos rows pos))
            (cur-row (aref rows r-idx))
-           (col (- pos (row-home cur-row))))
-      (if (plusp r-idx)
-          (let* ((prev-row (aref rows (1- r-idx)))
-                 (limit (%row-end-cursor-limit prev-row text))
-                 (target (min limit (+ (row-home prev-row) col))))
-            (%set-cursor-pos model target :extend-selection extend-selection))
-          (%set-cursor-pos model (row-home cur-row) :extend-selection extend-selection)))))
-
-(defun move-cursor-down (model &key extend-selection)
-  (when (and model (viewer-text model) (viewer-rows model))
-    (let* ((text (viewer-text model))
-           (rows (viewer-rows model))
-           (pos (viewer-cursor-pos model))
-           (r-idx (%find-row-index-for-pos rows pos))
-           (cur-row (aref rows r-idx))
-           (col (- pos (row-home cur-row))))
-      (if (< (1+ r-idx) (length rows))
-          (let* ((next-row (aref rows (1+ r-idx)))
-                 (limit (%row-end-cursor-limit next-row text))
-                 (target (min limit (+ (row-home next-row) col))))
-            (%set-cursor-pos model target :extend-selection extend-selection))
-          (%set-cursor-pos model (%row-end-cursor-limit cur-row text)
-                           :extend-selection extend-selection)))))
+           (col (- pos (row-home cur-row)))
+           (target-idx (max 0 (min (1- total) (+ r-idx delta-rows))))
+           (target-row (aref rows target-idx))
+           (target-pos (min (%row-end-cursor-limit target-row text)
+                            (+ (row-home target-row) col))))
+      (when scroll-viewport
+        (scroll-lines model delta-rows))
+      (%set-cursor-pos model target-pos :extend-selection extend-selection))))
 
 (defun move-cursor-home (model &key extend-selection)
   (when (and model (viewer-text model) (viewer-rows model))
@@ -289,47 +287,28 @@ included in its final visual row's END."
       (%set-cursor-pos model (%row-end-cursor-limit cur-row text)
                        :extend-selection extend-selection))))
 
-(defun scroll-lines (model delta)
-  (when (and model (viewer-text model) (viewer-rows model))
-    (let* ((total (length (viewer-rows model)))
-           (vis (max 1 (viewer-visible-rows model)))
-           (max-first (max 0 (- total vis))))
-      (setf (viewer-first-row model)
-            (max 0 (min max-first (+ (viewer-first-row model) delta)))))))
+(defun move-cursor-file-start (model &key extend-selection)
+  (when (and model (viewer-text model))
+    (%set-cursor-pos model 0 :extend-selection extend-selection)))
+
+(defun move-cursor-file-end (model &key extend-selection)
+  (when (and model (viewer-text model))
+    (%set-cursor-pos model (length (viewer-text model))
+                     :extend-selection extend-selection)))
 
 (defun page-up (model &key extend-selection)
-  (when (and model (viewer-text model) (viewer-rows model))
-    (let* ((text (viewer-text model))
-           (rows (viewer-rows model))
-           (vis (max 1 (viewer-visible-rows model)))
-           (r-idx (%find-row-index-for-pos rows (viewer-cursor-pos model)))
-           (cur-row (aref rows r-idx))
-           (col (- (viewer-cursor-pos model) (row-home cur-row)))
-           (new-first (max 0 (- (viewer-first-row model) vis)))
-           (target-idx (max 0 (- r-idx vis)))
-           (target-row (aref rows target-idx))
-           (target-pos (min (%row-end-cursor-limit target-row text)
-                            (+ (row-home target-row) col))))
-      (setf (viewer-first-row model) new-first)
-      (%set-cursor-pos model target-pos :extend-selection extend-selection))))
+  (when model
+    (let ((vis (max 1 (viewer-visible-rows model))))
+      (move-cursor-vertical model (- vis)
+                            :extend-selection extend-selection
+                            :scroll-viewport t))))
 
 (defun page-down (model &key extend-selection)
-  (when (and model (viewer-text model) (viewer-rows model))
-    (let* ((text (viewer-text model))
-           (rows (viewer-rows model))
-           (total (length rows))
-           (vis (max 1 (viewer-visible-rows model)))
-           (max-first (max 0 (- total vis)))
-           (r-idx (%find-row-index-for-pos rows (viewer-cursor-pos model)))
-           (cur-row (aref rows r-idx))
-           (col (- (viewer-cursor-pos model) (row-home cur-row)))
-           (new-first (min max-first (+ (viewer-first-row model) vis)))
-           (target-idx (min (1- total) (+ r-idx vis)))
-           (target-row (aref rows target-idx))
-           (target-pos (min (%row-end-cursor-limit target-row text)
-                            (+ (row-home target-row) col))))
-      (setf (viewer-first-row model) new-first)
-      (%set-cursor-pos model target-pos :extend-selection extend-selection))))
+  (when model
+    (let ((vis (max 1 (viewer-visible-rows model))))
+      (move-cursor-vertical model vis
+                            :extend-selection extend-selection
+                            :scroll-viewport t))))
 
 (defun %pixel-to-text-pos (model x y)
   (when (and model (viewer-text model) (viewer-rows model))
@@ -358,7 +337,7 @@ included in its final visual row's END."
   (declare (ignore info))
   nil)
 
-(defun present-shortcuts-dialog ()
+(defun present-shortcuts-dialog (&optional lisp-window)
   "Open a modal GTK4 dialog listing keyboard shortcuts."
   (let* ((app (and gui-app:*lisp-app* (gui-app:gtk4-app gui-app:*lisp-app*)))
          (parent (and app (gtk4:application-active-window app))))
@@ -368,22 +347,23 @@ included in its final visual row's END."
              (label (gtk4:make-label
                      :str (format nil
                                   "Keyboard Shortcuts~%~%~
-                                   F1          Show this shortcuts window~%~
-                                   Alt-f       Open file~%~
-                                   Ctrl-c      Copy selected text to clipboard~%~
-                                   Ctrl-q      Exit the application~%~
-                                   Alt-a       Select all text~%~
-                                   Alt-s       Clear selection~%~%~
+                                   F1             Show this shortcuts window~%~
+                                   Alt-f          Open file~%~
+                                   Ctrl-c         Copy selected text to clipboard~%~
+                                   Ctrl-q         Exit the application~%~
+                                   Alt-a          Select all text~%~
+                                   Alt-s          Clear selection~%~%~
                                    Navigation & Selection~%~
-                                   Arrows      Move cursor~%~
-                                   Shift+Move  Extend selection~%~
-                                   Home / End  Start / end of line~%~
-                                   PgUp / PgDn Scroll by page")))
+                                   Arrows         Move cursor~%~
+                                   Shift+Move     Extend selection~%~
+                                   Home / End     Start / end of line~%~
+                                   Ctrl+Home/End  Start / end of file~%~
+                                   PgUp / PgDn    Scroll by page")))
              (close-btn (gtk4:make-button :label "Close")))
         (setf (gtk4:window-title dialog) "Shortcuts"
               (gtk4:window-modal-p dialog) t
               (gtk4:window-transient-for dialog) parent
-              (gtk4:window-default-size dialog) (list 420 340)
+              (gtk4:window-default-size dialog) (list 440 360)
               (gtk4:widget-margin-top box) 16
               (gtk4:widget-margin-bottom box) 16
               (gtk4:widget-margin-start box) 20
@@ -392,7 +372,9 @@ included in its final visual row's END."
         (gtk4:connect close-btn "clicked"
                       (lambda (btn)
                         (declare (ignore btn))
-                        (gtk4:window-close dialog)))
+                        (gtk4:window-close dialog)
+                        (when lisp-window
+                          (gui-window:steal-focus lisp-window))))
         (gtk4:box-append box label)
         (gtk4:box-append box close-btn)
         (setf (gtk4:window-child dialog) box)
@@ -468,6 +450,25 @@ included in its final visual row's END."
     (cairo:move-to *padding-x* (+ y0 20))
     (cairo:show-text (%format-status-text model))))
 
+(defun %draw-scrollbar (model w text-area-h)
+  (let* ((rows (and model (viewer-rows model)))
+         (total (if rows (length rows) 0))
+         (vis (if model (max 1 (viewer-visible-rows model)) 1)))
+    (when (> total vis)
+      (let* ((sb-x (- w *scrollbar-width*))
+             (track-h text-area-h)
+             (thumb-h (max 20 (round (* track-h (/ vis (float total))))))
+             (max-first (max 1 (- total vis)))
+             (ratio (/ (viewer-first-row model) (float max-first)))
+             (thumb-y (round (* (- track-h thumb-h) ratio))))
+        (gui-color:set-rgba "#dcdca0")
+        (cairo:rectangle sb-x 0 *scrollbar-width* track-h)
+        (cairo:fill-path)
+
+        (gui-color:set-rgba "#888866")
+        (cairo:rectangle (+ sb-x 1) thumb-y (- *scrollbar-width* 2) thumb-h)
+        (cairo:fill-path)))))
+
 (defun %draw-text-area (model w text-area-h)
   ;; Yellow background for the text display area
   (gui-color:set-rgba "yellow")
@@ -492,36 +493,41 @@ included in its final visual row's END."
         (loop for r-idx from first-r below last-r
               for screen-row from 0
               for row = (aref rows r-idx)
+              for row-start = (row-home row)
+              for row-limit = (%row-end-cursor-limit row text)
               for y-top = (+ *padding-y* (* screen-row lh))
               for baseline = (+ y-top (- lh 4))
-              do (loop for pos from (row-home row) below (row-end row)
-                       for ch = (char text pos)
-                       for col from 0
-                       for x0 = (+ *padding-x* (* col cw))
-                       unless (char= ch #\Newline)
-                         do (when (and sel (<= (car sel) pos) (< pos (cdr sel)))
-                              (gui-color:set-rgba "lime")
-                              (cairo:rectangle x0 y-top cw lh)
-                              (cairo:fill-path))
-                            (gui-color:set-rgba "black")
-                            (cairo:move-to x0 baseline)
-                            (cairo:show-text (string ch)))
-                 ;; Draw cursor if it falls on this visual row
-                 (let ((row-limit (%row-end-cursor-limit row text))
-                       (next-home (if (< (1+ r-idx) total-rows)
+              do ;; 1. Single lime highlight rectangle for selected span on this row
+                 (when sel
+                   (let ((s0 (max row-start (car sel)))
+                         (s1 (min row-limit (cdr sel))))
+                     (when (< s0 s1)
+                       (gui-color:set-rgba "lime")
+                       (cairo:rectangle (+ *padding-x* (* (- s0 row-start) cw))
+                                        y-top
+                                        (* (- s1 s0) cw)
+                                        lh)
+                       (cairo:fill-path))))
+                 ;; 2. Single draw call for the visible row text
+                 (when (< row-start row-limit)
+                   (gui-color:set-rgba "black")
+                   (cairo:move-to *padding-x* baseline)
+                   (cairo:show-text (subseq text row-start row-limit)))
+                 ;; 3. Cursor indicator if on this row
+                 (let ((next-home (if (< (1+ r-idx) total-rows)
                                       (row-home (aref rows (1+ r-idx)))
                                       (1+ (length text)))))
                    (when (and (not cursor-drawn-p)
-                              (<= (row-home row) cur-pos row-limit)
+                              (<= row-start cur-pos row-limit)
                               (< cur-pos next-home))
-                     (let* ((cur-col (- cur-pos (row-home row)))
-                            (cx (+ *padding-x* (* cur-col cw))))
+                     (let ((cx (+ *padding-x* (* (- cur-pos row-start) cw))))
                        (gui-color:set-rgba "black")
                        (cairo:set-line-width 2.0)
                        (cairo:move-to cx y-top)
                        (cairo:line-to cx (+ y-top lh))
                        (cairo:stroke)
-                       (setf cursor-drawn-p t)))))))))
+                       (setf cursor-drawn-p t))))))))
+  (%draw-scrollbar model w text-area-h))
 
 (defmethod draw-window ((window boxes-window))
   (let* ((model *viewer-model*)
@@ -558,7 +564,7 @@ included in its final visual row's END."
 (defun %alt-held-p (mods)
   (and (member :alt mods) t))
 
-(defun %handle-action (action)
+(defun %handle-action (action &optional lisp-window)
   (let ((model *viewer-model*))
     (cond
       ((string= action "open")
@@ -574,28 +580,28 @@ included in its final visual row's END."
       ((string= action "copy")
        (copy-selection model))
       ((string= action "shortcuts")
-       (present-shortcuts-dialog))
+       (present-shortcuts-dialog lisp-window))
       ((string= action "about")
        (gui-window-gtk:present-about-dialog (about-dialog-data))))))
 
-(defun %handle-key-pressed (key-name mods)
+(defun %handle-key-pressed (key-name mods &optional lisp-window)
   (let ((model *viewer-model*)
         (shift-p (%shift-held-p mods))
         (ctrl-p (%ctrl-held-p mods))
         (alt-p (%alt-held-p mods)))
     (cond
       ((string= key-name "F1")
-       (%handle-action "shortcuts"))
+       (%handle-action "shortcuts" lisp-window))
       ((and alt-p (string-equal key-name "f"))
-       (%handle-action "open"))
+       (%handle-action "open" lisp-window))
       ((and ctrl-p (string-equal key-name "c"))
-       (%handle-action "copy"))
+       (%handle-action "copy" lisp-window))
       ((and ctrl-p (string-equal key-name "q"))
-       (%handle-action "exit"))
+       (%handle-action "exit" lisp-window))
       ((and alt-p (string-equal key-name "a"))
-       (%handle-action "select-all"))
+       (%handle-action "select-all" lisp-window))
       ((and alt-p (string-equal key-name "s"))
-       (%handle-action "clear-selection"))
+       (%handle-action "clear-selection" lisp-window))
       ((and (not ctrl-p) (not alt-p) (string= key-name "Left"))
        (move-cursor-left model :extend-selection shift-p))
       ((and (not ctrl-p) (not alt-p) (string= key-name "Right"))
@@ -603,24 +609,24 @@ included in its final visual row's END."
       ((and (not ctrl-p) (not alt-p) (string= key-name "Up"))
        (let ((rows (and model (viewer-rows model)))
              (pos (and model (viewer-cursor-pos model))))
-         (if (and rows
-                  (= (%find-row-index-for-pos rows pos) (viewer-first-row model))
-                  (plusp (viewer-first-row model)))
-             (progn
-               (scroll-lines model -1)
-               (move-cursor-up model :extend-selection shift-p))
-             (move-cursor-up model :extend-selection shift-p))))
+         (move-cursor-vertical model -1
+                               :extend-selection shift-p
+                               :scroll-viewport (and rows
+                                                     (= (%find-row-index-for-pos rows pos)
+                                                        (viewer-first-row model))))))
       ((and (not ctrl-p) (not alt-p) (string= key-name "Down"))
        (let* ((rows (and model (viewer-rows model)))
               (pos (and model (viewer-cursor-pos model)))
               (last-vis (+ (viewer-first-row model) (viewer-visible-rows model) -1)))
-         (if (and rows
-                  (= (%find-row-index-for-pos rows pos) last-vis)
-                  (< (1+ last-vis) (length rows)))
-             (progn
-               (scroll-lines model 1)
-               (move-cursor-down model :extend-selection shift-p))
-             (move-cursor-down model :extend-selection shift-p))))
+         (move-cursor-vertical model 1
+                               :extend-selection shift-p
+                               :scroll-viewport (and rows
+                                                     (= (%find-row-index-for-pos rows pos)
+                                                        last-vis)))))
+      ((and ctrl-p (not alt-p) (string= key-name "Home"))
+       (move-cursor-file-start model :extend-selection shift-p))
+      ((and ctrl-p (not alt-p) (string= key-name "End"))
+       (move-cursor-file-end model :extend-selection shift-p))
       ((and (not ctrl-p) (not alt-p) (string= key-name "Home"))
        (move-cursor-home model :extend-selection shift-p))
       ((and (not ctrl-p) (not alt-p) (string= key-name "End"))
@@ -630,9 +636,13 @@ included in its final visual row's END."
       ((member key-name '("Page_Down" "Page Down") :test #'string=)
        (page-down model :extend-selection shift-p)))))
 
+(defvar *shift-button-down-p* nil)
+
 (defmethod process-gtk-event ((lisp-window boxes-window) event args)
   (let ((model *viewer-model*))
     (case event
+      (:focus-enter
+       (gui-window:steal-focus lisp-window))
       ((:motion :motion-enter)
        (destructuring-bind (x y) args
          (gui-app:mouse-motion-enter lisp-window x y)
@@ -642,8 +652,6 @@ included in its final visual row's END."
                (%set-cursor-pos model pos :extend-selection t))))))
       (:motion-leave
        (gui-app:mouse-motion-leave))
-      (:focus-enter
-       (gui-window:steal-focus lisp-window))
       (:pressed
        (destructuring-bind (button x y) args
          (gui-app:mouse-button-pressed button)
@@ -651,9 +659,12 @@ included in its final visual row's END."
          (when (and (= button 1) model (viewer-text model))
            (let ((pos (%pixel-to-text-pos model x y)))
              (when pos
-               (%set-cursor-pos model pos :extend-selection nil)
-               (setf (viewer-selection-anchor model) pos
-                     (viewer-dragging-p model) t))))))
+               (if *shift-button-down-p*
+                   (%set-cursor-pos model pos :extend-selection t)
+                   (progn
+                     (%set-cursor-pos model pos :extend-selection nil)
+                     (setf (viewer-selection-anchor model) pos)))
+               (setf (viewer-dragging-p model) t))))))
       (:released
        (destructuring-bind (button _x _y) args
          (declare (ignore _x _y))
@@ -678,11 +689,18 @@ included in its final visual row's END."
       (:key-pressed
        (destructuring-bind (_entered key-name _key-code mods) args
          (declare (ignore _entered _key-code))
-         (gui-window:steal-focus lisp-window)
-         (%handle-key-pressed key-name mods)))
+         (when (member key-name '("Shift_L" "Shift_R") :test #'string=)
+           (setf *shift-button-down-p* t))
+         (%handle-key-pressed key-name mods lisp-window)
+         (gui-window:steal-focus lisp-window)))
+      (:key-released
+       (destructuring-bind (_entered key-name _key-code _mods) args
+         (declare (ignore _entered _key-code _mods))
+         (when (member key-name '("Shift_L" "Shift_R") :test #'string=)
+           (setf *shift-button-down-p* nil))))
       (:menu-simple
        (destructuring-bind (action) args
-         (%handle-action action)
+         (%handle-action action lisp-window)
          (gui-window:steal-focus lisp-window)))
       (otherwise nil)))
   (gui-window:redraw-canvas lisp-window (format nil "~A" event)))
@@ -722,6 +740,7 @@ included in its final visual row's END."
 
 (defun init ()
   (setf *viewer-model* (make-viewer-model)
+        *shift-button-down-p* nil
         gui-app:*client*
         (make-instance 'gui-app:client
                        :process-event 'text-viewer-on-canvas::process-gtk-event
