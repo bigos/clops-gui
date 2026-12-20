@@ -673,7 +673,7 @@ included in its final visual row's END."
          (gui-app:mouse-button-pressed button)
          (gui-window:steal-focus lisp-window)
          (when (and (= button 1) model (viewer-text model))
-           (let ((pos (%pixel-to-text-pos model x y)))
+           (let ((pos (%pixel-to-text-pos model lisp-window x y)))
              (when pos
                (if *shift-button-down-p*
                    (%set-cursor-pos model pos :extend-selection t)
