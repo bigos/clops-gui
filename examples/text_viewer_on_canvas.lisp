@@ -67,7 +67,10 @@
   (let ((prefix "file://"))
     (if (and (>= (length uri-or-path) (length prefix))
              (string= prefix uri-or-path :end2 (length prefix)))
-        (subseq uri-or-path (length prefix))
+        (let ((path (gio:file-path (gio:file-new-for-uri uri-or-path))))
+          (unless path
+            (error "File URI does not refer to a local path: ~S" uri-or-path))
+          path)
         uri-or-path)))
 
 (defun %compute-wrap-cols (canvas-width char-width)
@@ -102,8 +105,11 @@ included in its final visual row's END."
                        (loop for start from pos below line-end by cols
                              for last-p = (>= (+ start cols) line-end)
                              do (emit start (if last-p row-end (+ start cols)))))
-                   (setf pos row-end))))
-    (coerce (nreverse acc) 'vector)))
+                   (setf pos row-end)))
+      (when (and (> len 0)
+                 (char= (char text (1- len)) #\Newline))
+        (emit len len))
+      (coerce (nreverse acc) 'vector))))
 
 (defun %row-end-cursor-limit (row text)
   "Maximum cursor offset allowed on ROW (before any trailing #\Newline)."
@@ -310,18 +316,28 @@ included in its final visual row's END."
                             :extend-selection extend-selection
                             :scroll-viewport t))))
 
-(defun %pixel-to-text-pos (model x y)
+(defun %pixel-to-text-pos (model lisp-window x y)
   (when (and model (viewer-text model) (viewer-rows model))
-    (let* ((text (viewer-text model))
+    (let* ((w (or (width lisp-window) 640))
+           (h (or (height lisp-window) 400))
+           (text-area-h (max 20 (- h *status-height*)))
+           (text (viewer-text model))
            (rows (viewer-rows model))
            (cw (max 1 (viewer-char-width model)))
-           (lh (max 1 (viewer-line-height model)))
-           (rel-row (max 0 (floor (- y *padding-y*) lh)))
-           (row-idx (min (1- (length rows)) (+ (viewer-first-row model) rel-row)))
-           (row (aref rows row-idx))
-           (rel-col (max 0 (round (- x *padding-x*) cw)))
-           (limit (%row-end-cursor-limit row text)))
-      (min limit (+ (row-home row) rel-col)))))
+           (lh (max 1 (viewer-line-height model))))
+      (when (and (<= 0 x)
+                 (< x (- w *scrollbar-width*))
+                 (<= 0 y)
+                 (< y text-area-h))
+        (let* ((rel-row (max 0 (floor (- y *padding-y*) lh)))
+               (row-idx (+ (viewer-first-row model) rel-row))
+               (last-visible-row (+ (viewer-first-row model)
+                                    (viewer-visible-rows model))))
+          (when (< row-idx (min (length rows) last-visible-row))
+            (let* ((row (aref rows row-idx))
+                   (rel-col (max 0 (round (- x *padding-x*) cw)))
+                   (limit (%row-end-cursor-limit row text)))
+              (min limit (+ (row-home row) rel-col)))))))))
 
 ;;; === file callbacks & dialogs ===============================================
 (defun open-file (file-pair)
@@ -647,7 +663,7 @@ included in its final visual row's END."
        (destructuring-bind (x y) args
          (gui-app:mouse-motion-enter lisp-window x y)
          (when (and model (viewer-dragging-p model) (viewer-text model))
-           (let ((pos (%pixel-to-text-pos model x y)))
+           (let ((pos (%pixel-to-text-pos model lisp-window x y)))
              (when pos
                (%set-cursor-pos model pos :extend-selection t))))))
       (:motion-leave
