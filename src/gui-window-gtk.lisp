@@ -486,6 +486,7 @@ draw pass. RECTS may be NIL, which means a full redraw."
                               :spacing 0)))
       (let ((canvas (gtk4:make-drawing-area)))
         (setf (gtk4:widget-vexpand-p canvas) t
+              (gtk4:widget-focusable-p canvas) t
               (gtk4:drawing-area-draw-func canvas)
               (list (cffi:callback %draw-func)
                     (cffi:null-pointer)
@@ -502,6 +503,7 @@ draw pass. RECTS may be NIL, which means a full redraw."
             (gio:action-group-list-actions app))
 
     (gtk4:window-present window)
+    (gui-window:steal-focus lisp-window)
 
     window))
 
