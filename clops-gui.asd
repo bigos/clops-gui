@@ -23,7 +23,7 @@
   :description "GUI for clops in separate system (umbrella: core, gtk4 backend, boxes)"
   :pathname "."
   :depends-on (#:clops-gui/core
-               #:clops-gui/gtk4
+               (:feature :clops-gui-gtk4 #:clops-gui/gtk4)
                #:clops-gui/boxes)
   :in-order-to ((test-op (test-op "clops-gui/tests"))))
 
@@ -43,6 +43,7 @@
 
 (defsystem "clops-gui/gtk4"
   :description "GTK4 backend for clops-gui"
+  :if-feature :clops-gui-gtk4
   :depends-on (#:clops-gui/core
                #:cl-gtk4
                #:cl-gdk4
@@ -67,11 +68,11 @@
   :pathname "src/"
   :components ((:file "boxes")))
 
-(asdf:defsystem "clops-gui/tests"
+(defsystem "clops-gui/tests"
   :description "Test suite for clops-gui"
   :depends-on (#:clops-gui/core
                #:clops-gui/boxes
-               #:clops-gui/gtk4
+               (:feature :clops-gui-gtk4 #:clops-gui/gtk4)
                #:fiveam)
   :pathname "tests/"
   :serial t
