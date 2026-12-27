@@ -78,7 +78,7 @@
   :components ((:file "package")
                (:file "headless-tests"))
   :perform (test-op (op c)
-                    (uiop:symbol-call :clops-gui-tests :run-the-tests)))
+                    (uiop:symbol-call :clops-gui-tests :run-the-headless-tests)))
 
 (defsystem "clops-gui/gtk4-tests"
   :description "GTK4 test suite for clops-gui"
