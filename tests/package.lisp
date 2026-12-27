@@ -4,6 +4,8 @@
         #:gui-app)
   (:export #:run!
            #:run-the-tests
+           #:run-the-headless-tests
+           #:run-gtk4-tests
            #:clops-gui-suite
            #:clops-gui-headless-suite
            #:clops-gui-gui-suite))
