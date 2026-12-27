@@ -69,15 +69,25 @@
   :components ((:file "boxes")))
 
 (defsystem "clops-gui/tests"
-  :description "Test suite for clops-gui"
+  :description "Headless test suite for clops-gui"
   :depends-on (#:clops-gui/core
                #:clops-gui/boxes
-               (:feature :clops-gui-gtk4 #:clops-gui/gtk4)
                #:fiveam)
   :pathname "tests/"
   :serial t
   :components ((:file "package")
-               (:file "headless-tests")
-               (:file "gui-tests"))
+               (:file "headless-tests"))
   :perform (test-op (op c)
                     (uiop:symbol-call :clops-gui-tests :run-the-tests)))
+
+(defsystem "clops-gui/gtk4-tests"
+  :description "GTK4 test suite for clops-gui"
+  :if-feature :clops-gui-gtk4
+  :depends-on (#:clops-gui/tests
+               #:clops-gui/gtk4)
+  :pathname "tests/"
+  :serial t
+  :components ((:file "gui-tests"))
+  :in-order-to ((test-op (test-op "clops-gui/tests")))
+  :perform (test-op (op c)
+                    (uiop:symbol-call :clops-gui-tests :run-gtk4-tests)))

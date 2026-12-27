@@ -25,3 +25,10 @@
   (let ((headless-ok (run! 'clops-gui-headless-suite))
         (gui-ok (run! 'clops-gui-gui-suite)))
     (and headless-ok gui-ok t)))
+
+
+(defun run-the-tests ()
+  (run! 'clops-gui-headless-suite))
+
+(defun run-gtk4-tests ()
+  (run! 'clops-gui-gui-suite))
