@@ -15,8 +15,8 @@
 (ql:quickload :clops-gui/tests)
 
 ;; Alternatively:
-;; (asdf:load-system :clops-gui       :force T)
-;; (asdf:load-system :clops-gui/tests :force T)
+;; (asdf:load-system :clops-gui      )
+;; (asdf:load-system :clops-gui/tests)
 
 ;; RUN-THE-TESTS returns true only when every check passed.
 (sb-ext:exit :code (if (clops-gui-tests:run-the-tests) 0 1))
